@@ -103,6 +103,8 @@ export function deactivate() {
 
 Answers from what the driver already knows; it asks its source nothing.
 
+Every leaf answers plain data: objects, arrays, text, numbers, booleans and `null`. `networks` copies the answer, so of a class instance only its own fields arrive, and an answer that can't be copied is a `driver-error`.
+
 ```js
 {
 	version: "9.4.0", // or null

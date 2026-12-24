@@ -67,7 +67,10 @@ export async function ask(id, leaf, args) {
 		return failed(id, leaf);
 	}
 	try {
-		return { answer: await self.host.callback.call(entry.owner, path, args) };
+		const answer = await self.host.callback.call(entry.owner, path, args);
+		// Data only from here on. A class instance arrives live (rummage copies plain objects), and a getter of its class
+		// would run, and could throw its own text, wherever the answer is read. A copy has its own fields and no code.
+		return { answer: structuredClone(answer) };
 	} catch {
 		return failed(id, leaf);
 	}
