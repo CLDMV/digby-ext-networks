@@ -18,6 +18,7 @@
  * host, the way a driver's own tests run it, and checked against drivers with one mistake each.
  */
 
+import { AsyncResource } from "node:async_hooks";
 import { afterAll, describe, expect, it } from "vitest";
 import { composeTestHost, describeConformance, testFixture } from "@cldmv/rummage/testing";
 import { NETWORKS, createSource, memoryDriver, writeStandin } from "./helpers/driver-standin.mjs";
@@ -34,18 +35,22 @@ const SECRET = "no secret gets out in an answer or an error";
 const IDS = "reading twice gives the same ids";
 const ALL = [WORDS, FORM, ASKED, FAILED, ALONE, SENDS, QUIET, SECRET, IDS];
 
+// The cases run inside the harness's probe extension, which may not call a driver's leaves. Bound here, before any
+// host exists, this calls them from outside every extension.
+const outside = AsyncResource.bind((fn) => fn());
+
 const t = await composeTestHost({ ext: new URL("..", import.meta.url), packages: [writeStandin({ id: "acme" })], store: null, app: "digby" });
 afterAll(() => t.close());
 
 const acme = () => t.api.networks.driver.acme;
 const makeDriver = async () => {
-	await acme().fixture("reset");
+	await outside(() => acme().fixture("reset"));
 	return {
-		ask: (leaf, args) => acme()[leaf](args),
-		sent: () => acme().fixture("sent"),
-		asked: () => acme().fixture("asked"),
+		ask: (leaf, args) => outside(() => acme()[leaf](args)),
+		sent: () => outside(() => acme().fixture("sent")),
+		asked: () => outside(() => acme().fixture("asked")),
 		secrets: createSource().secrets,
-		fail: (how, opts) => acme().fixture("fail", how, opts)
+		fail: (how, opts) => outside(() => acme().fixture("fail", how, opts))
 	};
 };
 

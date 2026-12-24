@@ -163,6 +163,17 @@ await describeConformance({ describe, it, expect }, t, "@cldmv/digby-ext-network
 
 A driver without `plan` leaves the `plan` option out, and that case is skipped.
 
+The cases run inside the test host's probe extension, which may not call a driver's leaves. `ask` (and a fixture leaf) have to call them from outside it:
+
+```js
+import { AsyncResource } from "node:async_hooks";
+
+// At the top of the test file, before the host is composed.
+const outside = AsyncResource.bind((fn) => fn());
+
+const ask = (leaf, args) => outside(() => t.api.networks.driver.acme[leaf](args));
+```
+
 ## Public API
 
 What `context.extensions.get("networks")` returns. Document each method.

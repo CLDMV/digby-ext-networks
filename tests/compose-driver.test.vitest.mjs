@@ -54,7 +54,10 @@ afterAll(() => t?.close());
 
 const acme = () => t.api.networks.driver.acme;
 const beta = () => t.api.networks.driver.beta;
-const drivers = () => t.as(ADMIN).run(() => t.api.networks.driver.list());
+// `list` isn't published, so no extension may call it, the harness's probe (`t.run`) included. `t.actions.act` calls a
+// leaf the way the host does for the page: from outside every extension, as this person.
+const listAs = (who) => t.actions.act("networks.driver.list", [], who);
+const drivers = () => listAs(ADMIN);
 const listed = async (id) => (await drivers()).filter((driver) => driver.id === id);
 const caught = async (fn) => {
 	try {
@@ -183,10 +186,12 @@ describe("registering a driver and calling it", () => {
 	});
 
 	it("row 18: the list is for administrators", async () => {
-		const nobody = await caught(() => t.api.networks.driver.list());
+		const nobody = await caught(() => listAs(null));
 		expect(nobody?.code).toBe("PERMISSION_DENIED");
-		const member = await caught(() => t.as(MEMBER).run(() => t.api.networks.driver.list()));
+		const member = await caught(() => listAs(MEMBER));
 		expect(member?.code).toBe("PERMISSION_DENIED");
+		// Refused by the leaf's own check, not by the permission tree.
+		expect([nobody.message, member.message].map((message) => message.startsWith("self.networks.driver.list:"))).toEqual([true, true]);
 		expect((await drivers()).length).toBeGreaterThan(0);
 	});
 
