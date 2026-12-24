@@ -1,0 +1,48 @@
+/**
+ *
+ *	@Project: @cldmv/digby-ext-networks
+ *	@Filename: sql/settings.mjs
+ *	@Date: 2026-12-23T23:47:18-08:00 (1798098438)
+ *	@Author: Nate Corcoran <CLDMV>
+ *	@Email: <Shinrai@users.noreply.github.com>
+ *	-----
+ *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
+ *	@Last modified time: 2026-12-23T23:47:18-08:00 (1798098438)
+ *	-----
+ *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
+ *
+ */
+
+/**
+ * Settings schema for @cldmv/digby-ext-networks. The canonical declaration of every
+ * user-controllable + cross-extension-readable setting this extension
+ * exposes. Read by the slothlet leaves at src/api/networks/settings/*.mjs
+ * (which wrap protectedGet/Set/List) and by the host's settings UI.
+ *
+ * Access policies per key:
+ *   omitted / "public"   — any caller reads + writes (default)
+ *   "readable"           — any caller reads, only the owner writes
+ *   "private"            — only the owner reads + writes
+ *   { read, write }      — per-axis booleans or allowlists
+ *
+ * Defaults live HERE — not as DB rows. A never-set setting returns its
+ * declared default at read time. Resetting deletes the row; next read
+ * returns the default again.
+ *
+ * Mirror each entry into manifest.contributes.settings (the VIEW leaf,
+ * src/view/networks/networks.mjs) for back-compat with the legacy
+ * settings-pages UI until it switches to reading from the slothlet leaves.
+ */
+
+export const settings = {
+	// Example — replace with your own settings.
+	//
+	// theme: {
+	// 	type: "enum",
+	// 	values: ["light", "dark", "auto"],
+	// 	default: "auto",
+	// 	label:       { i18nKey: "networks.settings.theme.label" },
+	// 	description: { i18nKey: "networks.settings.theme.description" },
+	// 	category: "appearance"
+	// }
+};
