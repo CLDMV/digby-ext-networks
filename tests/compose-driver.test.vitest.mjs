@@ -131,6 +131,32 @@ describe("registering a driver and calling it", () => {
 		expect(await refused({ id: "Acme" })).toContain("an id is lower-case letters");
 	});
 
+	it("row 6 (data): a getter or a Proxy in the descriptor is refused, and none of its code runs", async () => {
+		const given = { ...descriptor("acme"), title: "Changed" };
+		let ran = 0;
+		const getter = (object, key, value) =>
+			Object.defineProperty({ ...object }, key, {
+				enumerable: true,
+				get: () => {
+					ran++;
+					return value;
+				}
+			});
+		const cases = [
+			getter(given, "title", "Changed"),
+			{ ...given, leaves: getter(given.leaves, "report", given.leaves.report) },
+			new Proxy({ ...given }, {}),
+			{ ...given, leaves: new Proxy({ ...given.leaves }, {}) },
+			{ ...given, leaves: { ...given.leaves, report: { toString: () => String(++ran) } } }
+		];
+		for (const [index, one] of cases.entries()) {
+			const err = await caught(() => acme().join(one));
+			expect({ index, code: err?.code }).toEqual({ index, code: "invalid-request" });
+		}
+		expect(ran).toBe(0);
+		expect((await listed("acme")).map((driver) => driver.title)).toEqual(["Acme"]);
+	});
+
 	it("row 7: the caller comes from slothlet, not from the argument", async () => {
 		const forged = await caught(() => beta().join({ ...descriptor("acme"), title: "Taken", owner: ACME_PACKAGE }));
 		expect(forged?.code).toBe("PERMISSION_DENIED");

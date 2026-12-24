@@ -98,6 +98,7 @@ export function deactivate() {
 - The id is lower-case letters, digits and hyphens, and not `register`, `list` or `changed`.
 - `capabilities` and `report` are required. `plan`, `apply` and `check` come together or not at all; without them the driver is read-only.
 - Hand over the api paths of your own leaves, not functions. Unknown keys are refused.
+- The descriptor is plain data: a getter or a Proxy is refused.
 
 ### `capabilities`
 
