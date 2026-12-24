@@ -104,7 +104,7 @@ export function deactivate() {
 
 Answers from what the driver already knows; it asks its source nothing.
 
-Every leaf answers plain data: objects, arrays, text, numbers, booleans and `null`. `networks` copies the answer, so of a class instance only its own fields arrive, and an answer that can't be copied is a `driver-error`.
+Every leaf answers plain data: objects, arrays, text, numbers, booleans and `null`. A class instance, a getter, a function or a Proxy anywhere in an answer makes it a `driver-error`.
 
 ```js
 {

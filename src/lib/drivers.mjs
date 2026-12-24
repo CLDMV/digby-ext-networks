@@ -19,6 +19,7 @@
  */
 
 import { self } from "@cldmv/rummage/runtime";
+import { dataOf } from "./data.mjs";
 
 const _drivers = new Map();
 
@@ -68,9 +69,8 @@ export async function ask(id, leaf, args) {
 	}
 	try {
 		const answer = await self.host.callback.call(entry.owner, path, args);
-		// Data only from here on. A class instance arrives live (rummage copies plain objects), and a getter of its class
-		// would run, and could throw its own text, wherever the answer is read. A copy has its own fields and no code.
-		return { answer: structuredClone(answer) };
+		// rummage copies plain objects but hands on a class instance, whose getters would run wherever it is read.
+		return { answer: dataOf(answer) };
 	} catch {
 		return failed(id, leaf);
 	}

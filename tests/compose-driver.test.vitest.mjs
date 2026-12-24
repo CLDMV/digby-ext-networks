@@ -147,7 +147,10 @@ describe("registering a driver and calling it", () => {
 			{ ...given, leaves: getter(given.leaves, "report", given.leaves.report) },
 			new Proxy({ ...given }, {}),
 			{ ...given, leaves: new Proxy({ ...given.leaves }, {}) },
-			{ ...given, leaves: { ...given.leaves, report: { toString: () => String(++ran) } } }
+			{ ...given, leaves: { ...given.leaves, report: { toString: () => String(++ran) } } },
+			// A key named `__proto__` is a key like any other: unknown, so refused.
+			{ ...given, ["__proto__"]: { extra: 1 } },
+			{ ...given, leaves: { ...given.leaves, ["__proto__"]: { extra: 1 } } }
 		];
 		for (const [index, one] of cases.entries()) {
 			const err = await caught(() => acme().join(one));

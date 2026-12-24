@@ -23,6 +23,7 @@
 
 import { defineConformance } from "@cldmv/rummage/conformance";
 import { PARTS, REASONS, capabilities, isRecord, reason } from "./contract.mjs";
+import { dataOf } from "./data.mjs";
 import { readReport } from "./report.mjs";
 
 const FAILURES = Object.freeze(["unreachable", "refused-key", "shape"]);
@@ -56,6 +57,7 @@ export const conformance = defineConformance(({ it, expect }, makeDriver, opts =
 		const driver = await makeDriver();
 		const raw = await driver.ask("capabilities");
 		expect(isRecord(raw)).toBe(true);
+		expect(() => dataOf(raw)).not.toThrow();
 		const read = capabilities(raw);
 		expect(raw.version ?? null).toBe(read.version);
 		for (const table of ["reads", "writes"]) {
@@ -69,6 +71,7 @@ export const conformance = defineConformance(({ it, expect }, makeDriver, opts =
 	it("a report has the right form as it is", async () => {
 		const driver = await makeDriver();
 		const raw = await report(driver);
+		expect(() => dataOf(raw)).not.toThrow();
 		const read = readReport(raw, PARTS);
 		expect(lost(raw, read)).toEqual([]);
 		for (const part of PARTS) {

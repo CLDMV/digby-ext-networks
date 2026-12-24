@@ -94,18 +94,30 @@ describe("the driver contract", () => {
 				expect(await ask("acme", "report", { parts: [] })).toEqual({ reason: "driver-error" });
 				expect(lines).toEqual(["[networks] driver acme: report: driver-error"]);
 			}
-			// An answer that carries code: a getter of its class is left behind, what can't be copied is an error.
-			const instance = new (class {
-				version = "9.4.0";
-				get reads() {
-					throw new Error("refused for key abc123 at 10.0.10.1");
+			// An answer that carries code, at any depth, is an error, and none of it runs.
+			let ran = 0;
+			const getter = () => ({
+				get state() {
+					ran++;
+					return "ready";
 				}
-			})();
-			host.call = vi.fn(async () => instance);
-			const { answer } = await ask("acme", "capabilities");
-			expect([answer.version, answer.reads]).toEqual(["9.4.0", undefined]);
-			host.call = vi.fn(async () => new Proxy({}, {}));
-			expect(await ask("acme", "capabilities")).toEqual({ reason: "driver-error" });
+			});
+			const answers = [
+				new (class {
+					version = "9.4.0";
+				})(),
+				{ reads: new (class {
+					networks = getter();
+				})() },
+				{ reads: { networks: getter() } },
+				{ reads: new Proxy({}, {}) },
+				{ version: () => "9.4.0" }
+			];
+			for (const [index, answer] of answers.entries()) {
+				host.call = vi.fn(async () => answer);
+				expect({ index, out: await ask("acme", "capabilities") }).toStrictEqual({ index, out: { reason: "driver-error" } });
+			}
+			expect(ran).toBe(0);
 		} finally {
 			for (const spy of spies) spy.mockRestore();
 		}

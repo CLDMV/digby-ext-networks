@@ -21,9 +21,9 @@
  * registrant runs here.
  */
 
-import { types } from "node:util";
 import { self } from "@cldmv/rummage/runtime";
 import { KINDS, isRecord } from "../../../lib/contract.mjs";
+import { dataOf } from "../../../lib/data.mjs";
 import { add } from "../../../lib/drivers.mjs";
 
 const WHERE = "self.networks.driver.register";
@@ -34,23 +34,6 @@ const WRITING = Object.freeze(["plan", "apply", "check"]);
 const KEYS = Object.freeze(["id", "kind", "title", "leaves"]);
 
 /**
- * The own values of one object of the descriptor, read without running any of its code: a getter or a Proxy trap would
- * run in this leaf, with the permissions of `networks`.
- */
-function dataOf(value, at, refuse) {
-	if (types.isProxy(value)) throw refuse(at || "descriptor", `${at || "the descriptor"} is a Proxy — hand over plain data`);
-	if (!isRecord(value)) return {};
-	const out = {};
-	for (const [key, property] of Object.entries(Object.getOwnPropertyDescriptors(value))) {
-		if (!property.enumerable) continue;
-		const field = at ? `${at}.${key}` : key;
-		if (!("value" in property)) throw refuse(field, `${field} is a getter — hand over plain data`);
-		out[key] = property.value;
-	}
-	return out;
-}
-
-/**
  * @param {{ id: string, kind: "lan"|"overlay", title: string, leaves: { capabilities: string, report: string, plan?: string, apply?: string, check?: string } }} descriptor
  * @returns {() => void} removes this registration
  * @throws {Error} PERMISSION_DENIED for a caller that does not provide the id, invalid-request for a wrong descriptor
@@ -59,14 +42,15 @@ export function register(descriptor) {
 	const owner = self.slothlet.metadata.caller()?.baseModuleID ?? null;
 	if (typeof owner !== "string" || !owner) throw self.host.errors.answer("PERMISSION_DENIED", `${WHERE}: only an extension registers a driver (no calling extension)`);
 	const refuse = (field, why) => self.host.errors.answer("invalid-request", `${WHERE}: ${why}`, { field });
-	const given = dataOf(descriptor, "", refuse);
+	const read = dataOf(descriptor, { functions: true, refuse: (at, why) => refuse(at || "descriptor", why) });
+	const given = isRecord(read) ? read : {};
 	const { id, kind, title, leaves } = given;
 	if (typeof id !== "string" || !/^[a-z0-9-]+$/.test(id) || RESERVED.includes(id)) throw refuse("id", `an id is lower-case letters, digits and hyphens, and not one of ${RESERVED.join(", ")}`);
 	if (self.host.callback.owner("networks.driver", id) !== owner)
 		throw self.host.errors.answer("PERMISSION_DENIED", `${WHERE}: '${id}' is not provided by ${owner} — a driver package declares its id in its manifest: provides: { "networks.driver": ["${id}"] }`);
 	if (!KINDS.includes(kind)) throw refuse("kind", `kind is one of ${KINDS.join(", ")}`);
 	if (typeof title !== "string" || !title.trim()) throw refuse("title", "a driver needs a title");
-	const named = dataOf(leaves, "leaves", refuse);
+	const named = isRecord(leaves) ? leaves : {};
 	const has = (name) => named[name] !== undefined && named[name] !== null;
 	const missing = REQUIRED.filter((name) => !has(name));
 	if (missing.length) throw refuse(`leaves.${missing[0]}`, `leaves.${missing[0]} is required`);
