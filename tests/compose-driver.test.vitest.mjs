@@ -150,7 +150,19 @@ describe("registering a driver and calling it", () => {
 			{ ...given, leaves: { ...given.leaves, report: { toString: () => String(++ran) } } },
 			// A key named `__proto__` is a key like any other: unknown, so refused.
 			{ ...given, ["__proto__"]: { extra: 1 } },
-			{ ...given, leaves: { ...given.leaves, ["__proto__"]: { extra: 1 } } }
+			{ ...given, leaves: { ...given.leaves, ["__proto__"]: { extra: 1 } } },
+			Object.create(
+				new Proxy(
+					{},
+					{
+						getPrototypeOf: () => {
+							ran++;
+							return null;
+						}
+					}
+				),
+				Object.getOwnPropertyDescriptors(given)
+			)
 		];
 		for (const [index, one] of cases.entries()) {
 			const err = await caught(() => acme().join(one));

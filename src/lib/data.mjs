@@ -27,7 +27,8 @@ const refused = (at, message) => new Error(message);
 function isPlain(value) {
 	if (Array.isArray(value)) return true;
 	const proto = Object.getPrototypeOf(value);
-	return proto === null || Object.getPrototypeOf(proto) === null;
+	// A Proxy as the prototype is refused unasked: asking for its prototype would run its trap.
+	return proto === null || (!types.isProxy(proto) && Object.getPrototypeOf(proto) === null);
 }
 
 function copy(value, at, seen, options) {

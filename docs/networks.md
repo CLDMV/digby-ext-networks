@@ -104,7 +104,7 @@ export function deactivate() {
 
 Answers from what the driver already knows; it asks its source nothing.
 
-Every leaf answers plain data: objects, arrays, text, numbers, booleans and `null`. A class instance, a getter, a function or a Proxy anywhere in an answer makes it a `driver-error`.
+Every leaf answers plain data: objects, arrays, text, numbers, booleans and `null`. A class instance or a function anywhere in an answer makes it a `driver-error`. Answer values, not getters or Proxies: the suite refuses them.
 
 ```js
 {
