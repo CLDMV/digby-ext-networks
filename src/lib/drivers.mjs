@@ -19,7 +19,6 @@
  */
 
 import { self } from "@cldmv/rummage/runtime";
-import { dataOf } from "./data.mjs";
 
 const _drivers = new Map();
 
@@ -44,9 +43,9 @@ export function clear() {
 }
 
 /** Nothing of what the driver threw goes further: not into the answer, not into the log. */
-function failed(id, leaf) {
-	console.warn(`[networks] driver ${id}: ${leaf}: driver-error`);
-	return { reason: "driver-error" };
+function failed(id, leaf, why = "driver-error") {
+	console.warn(`[networks] driver ${id}: ${leaf}: ${why}`);
+	return { reason: why };
 }
 
 /**
@@ -54,7 +53,7 @@ function failed(id, leaf) {
  * @param {string} id
  * @param {"capabilities"|"report"|"plan"|"apply"|"check"} leaf
  * @param {unknown} [args]
- * @returns {Promise<{ answer: unknown }|{ reason: "driver-off"|"driver-error"|"switched-off" }>}
+ * @returns {Promise<{ answer: unknown }|{ reason: "driver-off"|"driver-error"|"switched-off"|"shape" }>}
  */
 export async function ask(id, leaf, args) {
 	const entry = _drivers.get(id);
@@ -67,11 +66,16 @@ export async function ask(id, leaf, args) {
 		if (err?.code === "not-found") return { reason: "driver-off" };
 		return failed(id, leaf);
 	}
+	let answer;
 	try {
-		const answer = await self.host.callback.call(entry.owner, path, args);
-		// rummage copies plain objects but hands on a class instance, whose getters would run wherever it is read.
-		return { answer: dataOf(answer) };
+		answer = await self.host.callback.call(entry.owner, path, args);
 	} catch {
 		return failed(id, leaf);
+	}
+	// A copy: what the driver changes afterwards doesn't reach it, and what can't be copied has the wrong form.
+	try {
+		return { answer: structuredClone(answer) };
+	} catch {
+		return failed(id, leaf, "shape");
 	}
 }

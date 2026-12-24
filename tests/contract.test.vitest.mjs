@@ -94,30 +94,27 @@ describe("the driver contract", () => {
 				expect(await ask("acme", "report", { parts: [] })).toEqual({ reason: "driver-error" });
 				expect(lines).toEqual(["[networks] driver acme: report: driver-error"]);
 			}
-			// An answer that carries code, at any depth, is an error, and none of it runs.
-			let ran = 0;
-			const getter = () => ({
-				get state() {
-					ran++;
-					return "ready";
+			// An answer that can't be copied has the wrong form, and nothing of what it threw gets out.
+			const broken = [
+				{ version: () => "9.4.0" },
+				{
+					get reads() {
+						throw new Error("refused for key abc123 at 10.0.10.1");
+					}
 				}
-			});
-			const answers = [
-				new (class {
-					version = "9.4.0";
-				})(),
-				{ reads: new (class {
-					networks = getter();
-				})() },
-				{ reads: { networks: getter() } },
-				{ reads: new Proxy({}, {}) },
-				{ version: () => "9.4.0" }
 			];
-			for (const [index, answer] of answers.entries()) {
+			for (const answer of broken) {
+				lines.length = 0;
 				host.call = vi.fn(async () => answer);
-				expect({ index, out: await ask("acme", "capabilities") }).toStrictEqual({ index, out: { reason: "driver-error" } });
+				expect(await ask("acme", "capabilities")).toEqual({ reason: "shape" });
+				expect(lines).toEqual(["[networks] driver acme: capabilities: shape"]);
 			}
-			expect(ran).toBe(0);
+			// What the driver changes afterwards doesn't reach the answer.
+			const given = { reads: { dns: { state: "ready" } } };
+			host.call = vi.fn(async () => given);
+			const { answer } = await ask("acme", "capabilities");
+			given.reads.dns.state = "off";
+			expect(answer.reads.dns.state).toBe("ready");
 		} finally {
 			for (const spy of spies) spy.mockRestore();
 		}

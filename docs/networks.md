@@ -98,13 +98,12 @@ export function deactivate() {
 - The id is lower-case letters, digits and hyphens, and not `register`, `list` or `changed`.
 - `capabilities` and `report` are required. `plan`, `apply` and `check` come together or not at all; without them the driver is read-only.
 - Hand over the api paths of your own leaves, not functions. Unknown keys are refused.
-- The descriptor is plain data: a getter or a Proxy is refused.
 
 ### `capabilities`
 
 Answers from what the driver already knows; it asks its source nothing.
 
-Every leaf answers plain data: objects, arrays, text, numbers, booleans and `null`. A class instance or a function anywhere in an answer makes it a `driver-error`. Answer values, not getters or Proxies: the suite refuses them.
+Every leaf answers plain data: objects, arrays, text, numbers, booleans and `null`. `networks` keeps a copy; an answer that can't be copied (a function in it, a class instance as the answer) has the reason `shape`.
 
 ```js
 {

@@ -17,13 +17,11 @@
  * `self.networks.driver.register(descriptor)` — a driver package registers itself here (CLDMV/digby#19). A surface
  * leaf: only code below `networks.driver.` may call it. The registrant is this leaf's caller (slothlet's caller
  * metadata, the leaf is identity-scoped), never an argument, and it registers only an id its manifest `provides`.
- * It hands over the api paths of its own leaves, never functions, and the descriptor is read as data: nothing of the
- * registrant runs here.
+ * It hands over the api paths of its own leaves, never functions.
  */
 
 import { self } from "@cldmv/rummage/runtime";
 import { KINDS, isRecord } from "../../../lib/contract.mjs";
-import { dataOf } from "../../../lib/data.mjs";
 import { add } from "../../../lib/drivers.mjs";
 
 const WHERE = "self.networks.driver.register";
@@ -42,15 +40,14 @@ export function register(descriptor) {
 	const owner = self.slothlet.metadata.caller()?.baseModuleID ?? null;
 	if (typeof owner !== "string" || !owner) throw self.host.errors.answer("PERMISSION_DENIED", `${WHERE}: only an extension registers a driver (no calling extension)`);
 	const refuse = (field, why) => self.host.errors.answer("invalid-request", `${WHERE}: ${why}`, { field });
-	const read = dataOf(descriptor, { functions: true, refuse: (at, why) => refuse(at || "descriptor", why) });
-	const given = isRecord(read) ? read : {};
+	const given = isRecord(descriptor) ? { ...descriptor } : {};
 	const { id, kind, title, leaves } = given;
 	if (typeof id !== "string" || !/^[a-z0-9-]+$/.test(id) || RESERVED.includes(id)) throw refuse("id", `an id is lower-case letters, digits and hyphens, and not one of ${RESERVED.join(", ")}`);
 	if (self.host.callback.owner("networks.driver", id) !== owner)
 		throw self.host.errors.answer("PERMISSION_DENIED", `${WHERE}: '${id}' is not provided by ${owner} — a driver package declares its id in its manifest: provides: { "networks.driver": ["${id}"] }`);
 	if (!KINDS.includes(kind)) throw refuse("kind", `kind is one of ${KINDS.join(", ")}`);
 	if (typeof title !== "string" || !title.trim()) throw refuse("title", "a driver needs a title");
-	const named = isRecord(leaves) ? leaves : {};
+	const named = isRecord(leaves) ? { ...leaves } : {};
 	const has = (name) => named[name] !== undefined && named[name] !== null;
 	const missing = REQUIRED.filter((name) => !has(name));
 	if (missing.length) throw refuse(`leaves.${missing[0]}`, `leaves.${missing[0]} is required`);
@@ -60,7 +57,6 @@ export function register(descriptor) {
 	for (const name of [...REQUIRED, ...WRITING].filter(has)) {
 		const path = named[name];
 		if (typeof path === "function") throw refuse(`leaves.${name}`, `leaves.${name} is a function — hand over the api path of one of your own leaves ("networks.driver.${id}.${name}"), not the function`);
-		if (typeof path !== "string") throw refuse(`leaves.${name}`, `leaves.${name} is not an api path`);
 		kept[name] = self.host.callback.check(owner, path);
 	}
 	const unknown = [
