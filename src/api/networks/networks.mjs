@@ -27,6 +27,7 @@
 
 import { setupSettings } from "@cldmv/rummage/storage";
 import { settings as _settingsSchema } from "../../../sql/settings.mjs";
+import { clear } from "../../lib/drivers.mjs";
 // Uncomment when you have tables to query:
 // import { eq } from "@cldmv/rummage/storage";
 // import { someTable } from "../../../sql/schema.mjs";
@@ -52,4 +53,5 @@ export function activate(context) {
 
 export function deactivate() {
 	// Tear down anything not auto-disposed.
+	clear();
 }

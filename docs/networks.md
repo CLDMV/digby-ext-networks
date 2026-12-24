@@ -25,6 +25,144 @@ instances). Remember the EXTENT RULE: `self`/scoped bindings only dereference in
 that entered through the composed api — capture what a stored closure needs during
 `activate()`/your render (`context.own` is your own composed node, handed to you).
 
+## Writing a driver
+
+A driver is its own extension package that reads one network system (a router's controller, an overlay network) and answers in one shared form. `networks` calls it; it never calls a system itself. The example below is a driver called `acme`.
+
+### Files
+
+```text
+digby-ext-networks-driver-acme/
+  rummage.manifest.mjs
+  src/api/networks/driver/acme/
+    acme.mjs            activate: registers; deactivate: removes
+    capabilities.mjs    what this driver can read and write
+    report.mjs          the readings
+    plan.mjs            only for a driver that writes, with apply.mjs and check.mjs
+```
+
+### Manifest
+
+```js
+export default {
+	protocol: { version: "1.0" },
+	i18n: { prefix: "acme" },
+	requires: ["@cldmv/digby-ext-networks"],
+	// The ids this package may register.
+	provides: { "networks.driver": ["acme"] },
+	// Who may call each leaf that is handed over. The path starts with "/".
+	callers: {
+		"/networks.driver.acme.capabilities": ["@cldmv/digby-ext-networks"],
+		"/networks.driver.acme.report": ["@cldmv/digby-ext-networks"]
+	}
+};
+```
+
+A driver that writes adds `plan`, `apply` and `check` to `callers` as well.
+
+### Registering
+
+```js
+import { self } from "@cldmv/rummage/runtime";
+
+let off = null;
+
+export function activate() {
+	off = self.networks.driver.register({
+		id: "acme",
+		kind: "lan", // or "overlay"
+		title: "Acme",
+		leaves: { capabilities: "networks.driver.acme.capabilities", report: "networks.driver.acme.report" }
+	});
+}
+
+export function deactivate() {
+	off?.();
+}
+```
+
+- The id is lower-case letters, digits and hyphens, and not `register`, `list` or `changed`.
+- `capabilities` and `report` are required. `plan`, `apply` and `check` come together or not at all; without them the driver is read-only.
+- Hand over the api paths of your own leaves, not functions. Unknown keys are refused.
+
+### `capabilities`
+
+Answers from what the driver already knows; it asks its source nothing.
+
+```js
+{
+	version: "9.4.0", // or null
+	reads: { networks: { state: "ready" }, devices: { state: "limited", reason: "offline-needs-login" } },
+	writes: { "network.dns.set": { state: "off", reason: "switched-off" } }
+}
+```
+
+`reads` has `networks`, `devices`, `fixed` (can a device row tell a fixed address), `routes` and `dns`. `writes` has `network.dns.set`, `address.fixed.set`, `address.fixed.clear`, `dns.forward.set`, `dns.forward.remove`, `dns.upstream.set`, `dns.split.set`, `dns.split.remove`, `route.advertise`, `route.approve`, `policy.grant.set` and `policy.grant.remove`. A state is `ready`, `limited`, `off` or `none`. Anything not listed is `none`.
+
+### `report`
+
+It is handed `{ parts }`, the parts wanted out of `networks`, `devices`, `routes` and `dns`, and answers:
+
+```js
+{
+	source: { id: "the system's own id" }, // or null
+	parts: {
+		networks: { state: "complete", rows: [] },
+		devices: { state: "failed", reason: "rate-limited", retry: { after: 30 } }
+	}
+}
+```
+
+A part is `complete`, `partial` or `failed`. `partial` and `failed` carry a reason; `failed` carries no rows. `retry.after` is whole seconds, 1 to 86400. Each row has an `id` as text that stays the same from one reading to the next. Times are ISO text, `lease` is seconds, a value that isn't known is `null` and a list that isn't known is empty. Fields that aren't listed here are dropped.
+
+| part | fields besides `id` |
+|---|---|
+| `networks` | `name`, `vlan`, `purpose` (`home`, `guest`, `other`), `ranges[]`, `gateway`, `dhcp { enabled, range { from, to }, lease }`, `dns { servers[], automatic, domain }` |
+| `devices` | `mac`, `guest`, `name { given, reported, full }`, `shared`, `online`, `seen`, `tags[]`, `addresses[] { value, network, fixed }`, `hints { addresses[] }` |
+| `routes` | `range`, `device`, `advertised`, `approved` |
+| `dns`, `kind: "forward"` | `domain`, `to`, `enabled` |
+| `dns`, `kind: "split"` | `domain`, `to[]` |
+| `dns`, `kind: "settings"` (one row, id `settings`) | `upstream { servers[] }`, `override`, `magic`, `search[]` |
+
+### Reason codes
+
+Only these are kept; anything else becomes `unknown`. A driver never puts its own text in a reason.
+
+| code | meaning |
+|---|---|
+| `unreachable` | the system can't be reached |
+| `refused-key` | it refused the key or login |
+| `certificate-changed` | its certificate is not the one accepted before |
+| `rate-limited` | it asked for fewer requests |
+| `right-missing` | the key lacks a right that is needed |
+| `shape` | the answer has a form the driver doesn't know |
+| `detail-failed` | a follow-up request for details failed |
+| `rows-dropped` | some rows couldn't be used |
+| `needs-login` | a login is needed for this |
+| `offline-needs-login` | offline devices are only visible with a login |
+| `switched-off` | it is switched off |
+| `version-too-old` | the system's version is too old |
+| `not-configured` | the driver isn't set up yet |
+| `driver-error` | the driver threw (set by `networks`) |
+| `driver-off` | the driver isn't there (set by `networks`) |
+
+### Running the suite
+
+Each driver's tests run the same suite over a made-up source:
+
+```js
+await describeConformance({ describe, it, expect }, t, "@cldmv/digby-ext-networks", "acme", makeDriver, { plan: { /* one plan argument */ } });
+```
+
+`t` is a composed test host. `makeDriver()` answers a fresh `{ ask(leaf, args), sent(), asked(), secrets, fail(how, opts) }`:
+
+- `ask` calls one of the driver's leaves.
+- `asked()` counts every request the source received, `sent()` the ones that change something.
+- `secrets` are the texts that must never show up in an answer or an error.
+- `fail(how)` makes the source fail: `unreachable`, `refused-key` or `shape`. `fail("shape", { part: "devices" })` breaks one part only. It answers `false` when the fixture can't do that, and the case is shown as skipped.
+
+A driver without `plan` leaves the `plan` option out, and that case is skipped.
+
 ## Public API
 
 What `context.extensions.get("networks")` returns. Document each method.

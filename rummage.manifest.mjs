@@ -41,5 +41,12 @@
 
 export default {
 	protocol: { version: "1.0" },
-	i18n: { prefix: "networks" }
+	i18n: { prefix: "networks" },
+	// Only drivers register (CLDMV/digby#19): rummage lets exactly the code below `networks.driver.` call a surface
+	// leaf, without an entry in the app. So it is not in `public` as well.
+	surfaces: { driver: ["driver.register"] },
+	// `register` reads who is calling.
+	identityScoped: ["driver.register"],
+	// The suite every driver has to pass (docs/networks.md, "Writing a driver").
+	testing: { conformance: "./src/lib/conformance.mjs#conformance" }
 };
