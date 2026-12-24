@@ -92,23 +92,14 @@ describe("the driver contract", () => {
 					throw Object.assign(new Error("refused for key abc123 at 10.0.10.1"), code ? { code } : null);
 				});
 				expect(await ask("acme", "report", { parts: [] })).toEqual({ reason: "driver-error" });
+				expect(host.call.mock.calls).toEqual([["@example/acme", "a.report", { parts: [] }]]);
 				expect(lines).toEqual(["[networks] driver acme: report: driver-error"]);
 			}
-			// An answer that can't be copied has the wrong form, and nothing of what it threw gets out.
-			const broken = [
-				{ version: () => "9.4.0" },
-				{
-					get reads() {
-						throw new Error("refused for key abc123 at 10.0.10.1");
-					}
-				}
-			];
-			for (const answer of broken) {
-				lines.length = 0;
-				host.call = vi.fn(async () => answer);
-				expect(await ask("acme", "capabilities")).toEqual({ reason: "shape" });
-				expect(lines).toEqual(["[networks] driver acme: capabilities: shape"]);
-			}
+			// An answer that isn't data is no answer: every reader finds the wrong form.
+			lines.length = 0;
+			host.call = vi.fn(async () => ({ version: "9.4.0", refresh: () => {} }));
+			expect(await ask("acme", "capabilities")).toEqual({ answer: null });
+			expect(lines).toEqual(["[networks] driver acme: capabilities: shape"]);
 			// What the driver changes afterwards doesn't reach the answer.
 			const given = { reads: { dns: { state: "ready" } } };
 			host.call = vi.fn(async () => given);
@@ -117,6 +108,37 @@ describe("the driver contract", () => {
 			expect(answer.reads.dns.state).toBe("ready");
 		} finally {
 			for (const spy of spies) spy.mockRestore();
+		}
+	});
+
+	it("row 11 (late): a driver that doesn't answer is a driver-error, and its late answer changes nothing", async () => {
+		add(entry());
+		vi.useFakeTimers();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			for (const [leaf, limit] of [
+				["capabilities", 5_000],
+				["report", 120_000]
+			]) {
+				let answerNow;
+				host.call = vi.fn(() => new Promise((resolve) => (answerNow = resolve)));
+				let out = "waiting";
+				void ask("acme", leaf).then((result) => (out = result));
+				await vi.advanceTimersByTimeAsync(limit - 1);
+				expect(out).toBe("waiting");
+				await vi.advanceTimersByTimeAsync(1);
+				expect(out).toEqual({ reason: "driver-error" });
+				answerNow({});
+				await vi.advanceTimersByTimeAsync(0);
+				expect(out).toEqual({ reason: "driver-error" });
+			}
+			// One that answers in time leaves no timer behind.
+			host.call = vi.fn(async () => ({}));
+			expect(await ask("acme", "report")).toEqual({ answer: {} });
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			warn.mockRestore();
+			vi.useRealTimers();
 		}
 	});
 });

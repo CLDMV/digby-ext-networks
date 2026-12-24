@@ -19,8 +19,12 @@
  */
 
 import { self } from "@cldmv/rummage/runtime";
+import { data } from "./contract.mjs";
 
 const _drivers = new Map();
+
+/** How long a driver may take, in milliseconds. A page waits for `capabilities`, and rummage ends a page's action after 15 seconds. */
+const LIMITS = Object.freeze({ capabilities: 5_000, report: 120_000, plan: 60_000, apply: 60_000, check: 60_000 });
 
 /**
  * @param {{ id: string, kind: string, title: string, owner: string, leaves: object, writes: boolean }} entry
@@ -42,18 +46,38 @@ export function clear() {
 	_drivers.clear();
 }
 
-/** Nothing of what the driver threw goes further: not into the answer, not into the log. */
-function failed(id, leaf, why = "driver-error") {
+function note(id, leaf, why) {
 	console.warn(`[networks] driver ${id}: ${leaf}: ${why}`);
-	return { reason: why };
+}
+
+/** Nothing of what the driver threw goes further: not into the answer, not into the log. */
+function failed(id, leaf) {
+	note(id, leaf, "driver-error");
+	return { reason: "driver-error" };
+}
+
+/** What `call` answers, or a throw after `limit`. An answer that comes later is thrown away. */
+async function within(limit, call) {
+	let timer;
+	const late = new Promise((_, reject) => {
+		timer = setTimeout(() => reject(new Error("no answer in time")), limit);
+		timer.unref?.();
+	});
+	try {
+		return await Promise.race([call, late]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**
- * Call one of a driver's leaves, as the driver. Never throws for anything the driver does.
+ * Call one of a driver's leaves, as the driver. Never throws for anything the driver does, and always ends: no answer
+ * within the leaf's limit is `driver-error`. The driver may still be working then, so after `apply` a `driver-error`
+ * doesn't say whether the change arrived.
  * @param {string} id
  * @param {"capabilities"|"report"|"plan"|"apply"|"check"} leaf
  * @param {unknown} [args]
- * @returns {Promise<{ answer: unknown }|{ reason: "driver-off"|"driver-error"|"switched-off"|"shape" }>}
+ * @returns {Promise<{ answer: unknown }|{ reason: "driver-off"|"driver-error"|"switched-off" }>} — `answer` is null when it wasn't data
  */
 export async function ask(id, leaf, args) {
 	const entry = _drivers.get(id);
@@ -68,14 +92,10 @@ export async function ask(id, leaf, args) {
 	}
 	let answer;
 	try {
-		answer = await self.host.callback.call(entry.owner, path, args);
+		answer = data(await within(LIMITS[leaf], self.host.callback.call(entry.owner, path, args)));
 	} catch {
 		return failed(id, leaf);
 	}
-	// A copy: what the driver changes afterwards doesn't reach it, and what can't be copied has the wrong form.
-	try {
-		return { answer: structuredClone(answer) };
-	} catch {
-		return failed(id, leaf, "shape");
-	}
+	if (answer === null) note(id, leaf, "shape");
+	return { answer };
 }

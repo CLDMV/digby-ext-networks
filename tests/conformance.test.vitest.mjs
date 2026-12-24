@@ -31,9 +31,11 @@ const FAILED = "a failed part carries no rows and a known reason";
 const ALONE = "one failed part does not take the others along";
 const SENDS = "plan sends nothing";
 const QUIET = "capabilities asks the source nothing";
-const SECRET = "no secret gets out in an answer or an error";
+const REFUSED = "capabilities asks the source nothing after a refused key";
+const SECRET = "no secret gets out in an answer";
+const LEAK = "no secret gets out when the source fails";
 const IDS = "reading twice gives the same ids";
-const ALL = [WORDS, FORM, ASKED, FAILED, ALONE, SENDS, QUIET, SECRET, IDS];
+const ALL = [WORDS, FORM, ASKED, FAILED, ALONE, SENDS, QUIET, REFUSED, SECRET, LEAK, IDS];
 
 // The cases run inside the harness's probe extension, which may not call a driver's leaves. Bound here, before any
 // host exists, this calls them from outside every extension.
@@ -70,7 +72,7 @@ describe("the suite itself", () => {
 		const cases = await suite();
 		const failing = async (options) => (await cases.check(() => memoryDriver(options), { expect, plan: PLAN })).filter((result) => !result.ok).map((result) => result.name);
 		expect(await failing({})).toEqual([]);
-		const faults = { reason: WORDS, "failed-rows": FAILED, "plan-sends": SENDS, secret: SECRET, ids: IDS, "extra-part": ASKED, "capabilities-asks": QUIET };
+		const faults = { reason: WORDS, "failed-rows": FAILED, "plan-sends": SENDS, secret: LEAK, ids: IDS, "not-data": WORDS, "extra-part": ASKED, "capabilities-asks": QUIET };
 		for (const [fault, expected] of Object.entries(faults)) {
 			const found = await failing({ fault });
 			console.log(`row 20: ${fault} -> ${found.join("; ")}`);
@@ -82,6 +84,6 @@ describe("the suite itself", () => {
 		const cases = await suite();
 		const results = await cases.check(() => memoryDriver({ canFail: false }), { expect, plan: PLAN });
 		expect(results.filter((result) => !result.ok).map((result) => result.name)).toEqual([]);
-		expect(results.filter((result) => result.skipped).map((result) => result.name)).toEqual([FAILED, ALONE]);
+		expect(results.filter((result) => result.skipped).map((result) => result.name)).toEqual([FAILED, ALONE, REFUSED, LEAK]);
 	});
 });

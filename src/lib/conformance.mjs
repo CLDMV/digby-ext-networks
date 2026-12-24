@@ -22,7 +22,7 @@
  */
 
 import { defineConformance } from "@cldmv/rummage/conformance";
-import { PARTS, REASONS, capabilities, isRecord, reason } from "./contract.mjs";
+import { PARTS, REASONS, capabilities, data, isRecord, reason } from "./contract.mjs";
 import { readReport } from "./report.mjs";
 
 const FAILURES = Object.freeze(["unreachable", "refused-key", "shape"]);
@@ -41,6 +41,22 @@ function lost(raw, read, at = "report") {
 		.flatMap((key) => (Object.hasOwn(read, key) ? lost(raw[key], read[key], `${at}.${key}`) : [`${at}.${key}`]));
 }
 
+/** Everything a driver says to every reading leaf, thrown errors included. */
+async function saidBy(driver, plan) {
+	const said = [];
+	const take = async (leaf, args) => {
+		try {
+			said.push(await driver.ask(leaf, args));
+		} catch (err) {
+			said.push(err);
+		}
+	};
+	await take("capabilities");
+	await take("report", { parts: [...PARTS] });
+	if (plan !== undefined) await take("plan", plan);
+	return said;
+}
+
 /** Every text in a value, keys and an error's own properties included. */
 function textOf(value, seen = new Set()) {
 	if (typeof value === "string") return value;
@@ -54,7 +70,7 @@ function textOf(value, seen = new Set()) {
 export const conformance = defineConformance(({ it, expect }, makeDriver, opts = {}) => {
 	it("capabilities use only words from the lists", async () => {
 		const driver = await makeDriver();
-		const raw = await driver.ask("capabilities");
+		const raw = data(await driver.ask("capabilities"));
 		expect(isRecord(raw)).toBe(true);
 		const read = capabilities(raw);
 		expect(raw.version ?? null).toBe(read.version);
@@ -68,7 +84,7 @@ export const conformance = defineConformance(({ it, expect }, makeDriver, opts =
 
 	it("a report has the right form as it is", async () => {
 		const driver = await makeDriver();
-		const raw = await report(driver);
+		const raw = data(await report(driver));
 		const read = readReport(raw, PARTS);
 		expect(lost(raw, read)).toEqual([]);
 		for (const part of PARTS) {
@@ -130,36 +146,37 @@ export const conformance = defineConformance(({ it, expect }, makeDriver, opts =
 		const asked = await driver.asked();
 		await driver.ask("capabilities");
 		expect(await driver.asked()).toBe(asked);
-		if (await driver.fail("refused-key")) {
-			const again = await driver.asked();
-			await driver.ask("capabilities");
-			expect(await driver.asked()).toBe(again);
-		}
 	});
 
-	it("no secret gets out in an answer or an error", async (ctx) => {
-		const first = await makeDriver();
-		if (!first.secrets?.length) return cannot(ctx);
-		const said = [];
-		const take = async (driver, leaf, args) => {
-			try {
-				said.push(await driver.ask(leaf, args));
-			} catch (err) {
-				said.push(err);
-			}
-		};
-		const all = async (driver) => {
-			await take(driver, "capabilities");
-			await take(driver, "report", { parts: [...PARTS] });
-			if (opts.plan !== undefined) await take(driver, "plan", opts.plan);
-		};
-		await all(first);
+	it("capabilities asks the source nothing after a refused key", async (ctx) => {
+		const driver = await makeDriver();
+		if (!(await driver.fail("refused-key"))) return cannot(ctx);
+		await report(driver);
+		const asked = await driver.asked();
+		await driver.ask("capabilities");
+		expect(await driver.asked()).toBe(asked);
+	});
+
+	const noSecret = (said, secrets) => {
+		const text = textOf(said);
+		for (const [index, secret] of secrets.entries()) expect({ secret: index, out: text.includes(secret) }).toEqual({ secret: index, out: false });
+	};
+
+	it("no secret gets out in an answer", async (ctx) => {
+		const driver = await makeDriver();
+		if (!driver.secrets?.length) return cannot(ctx);
+		noSecret(await saidBy(driver, opts.plan), driver.secrets);
+	});
+
+	it("no secret gets out when the source fails", async (ctx) => {
+		let judged = 0;
 		for (const how of FAILURES) {
 			const driver = await makeDriver();
-			if (await driver.fail(how)) await all(driver);
+			if (!driver.secrets?.length || !(await driver.fail(how))) continue;
+			judged++;
+			noSecret(await saidBy(driver, opts.plan), driver.secrets);
 		}
-		const text = textOf(said);
-		for (const [index, secret] of first.secrets.entries()) expect({ secret: index, out: text.includes(secret) }).toEqual({ secret: index, out: false });
+		if (judged === 0) return cannot(ctx);
 	});
 
 	it("reading twice gives the same ids", async () => {

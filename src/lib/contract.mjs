@@ -66,6 +66,20 @@ export function isRecord(value) {
 }
 
 /**
+ * A driver's answer as data: a copy, so nothing the driver changes afterwards reaches it. `null` for one that can't be
+ * copied (a function in it, a live class instance), which every reader takes as the wrong form.
+ * @param {unknown} answer
+ * @returns {unknown}
+ */
+export function data(answer) {
+	try {
+		return structuredClone(answer) ?? null;
+	} catch {
+		return null;
+	}
+}
+
+/**
  * A reason code as anybody else sees it. A driver's own text never gets further than this.
  * @param {unknown} value
  * @returns {string|null} the code, "unknown" for anything that isn't in the list, null for no reason

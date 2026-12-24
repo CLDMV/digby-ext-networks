@@ -64,6 +64,8 @@ const DNS = {
 function fieldsOf(part, row) {
 	if (!isRecord(row)) return null;
 	if (part !== "dns") return ROWS[part];
+	// There is one settings row, and its id is fixed.
+	if (row.kind === "settings" && row.id !== "settings") return null;
 	return typeof row.kind === "string" && Object.hasOwn(DNS, row.kind) ? DNS[row.kind] : null;
 }
 

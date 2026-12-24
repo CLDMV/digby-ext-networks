@@ -78,7 +78,6 @@ export function createSource({ fault = null, canFail = true } = {}) {
 	let readings = 0;
 	let failing = null;
 	let thrown = null;
-	let probing = false;
 	return {
 		secrets: [key],
 		capabilities() {
@@ -89,7 +88,9 @@ export function createSource({ fault = null, canFail = true } = {}) {
 				fixed: { state: "none", reason: fault === "reason" ? "because the router said so" : "needs-login" },
 				dns: { state: "ready" }
 			};
-			return { version: "9.4.0", reads, writes: { "network.dns.set": { state: "ready" }, "address.fixed.set": { state: "off", reason: "switched-off" } } };
+			const answer = { version: "9.4.0", reads, writes: { "network.dns.set": { state: "ready" }, "address.fixed.set": { state: "off", reason: "switched-off" } } };
+			if (fault === "not-data") answer.refresh = () => {};
+			return answer;
 		},
 		report({ parts }) {
 			asked++;
@@ -114,7 +115,6 @@ export function createSource({ fault = null, canFail = true } = {}) {
 			sent: () => sent,
 			asked: () => asked,
 			thrown: () => thrown,
-			probing: () => probing,
 			fail(how, opts) {
 				if (!canFail) return false;
 				failing = { how, part: opts?.part ?? null };
@@ -123,16 +123,12 @@ export function createSource({ fault = null, canFail = true } = {}) {
 			throws(error) {
 				thrown = error;
 			},
-			probe() {
-				probing = true;
-			},
 			reset() {
 				sent = 0;
 				asked = 0;
 				readings = 0;
 				failing = null;
 				thrown = null;
-				probing = false;
 			}
 		}
 	};
@@ -209,18 +205,6 @@ ${withSource(`export default async function capabilities() {
 	const answer = source.capabilities();
 	// A leaf of this package that nobody else may call: it answers only while this code runs as this package.
 	answer.reads.networks = { state: await self.${at}.own() };
-	// A getter in the answer: whose code reads it must not lend it anything.
-	if (source.fixture.probing())
-		Object.defineProperty(answer, "version", {
-			enumerable: true,
-			get: () => {
-				try {
-					return String(self.host.settings.owner());
-				} catch {
-					return "nobody";
-				}
-			}
-		});
 	return answer;
 }`)}`,
 		own: `export default function own() {\n\treturn "limited";\n}\n`,

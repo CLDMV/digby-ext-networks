@@ -95,7 +95,7 @@ export function deactivate() {
 }
 ```
 
-- The id is lower-case letters, digits and hyphens, and not `register`, `list` or `changed`.
+- The id is lower-case letters, digits and hyphens, and not `register`, `list` or `changed`. A path has no hyphens: the leaves in a folder `acme-two` are at `networks.driver.acmeTwo`, in `leaves` and in `callers`.
 - `capabilities` and `report` are required. `plan`, `apply` and `check` come together or not at all; without them the driver is read-only.
 - Hand over the api paths of your own leaves, not functions. Unknown keys are refused.
 
@@ -104,6 +104,8 @@ export function deactivate() {
 Answers from what the driver already knows; it asks its source nothing.
 
 Every leaf answers plain data: objects, arrays, text, numbers, booleans and `null`. `networks` keeps a copy; an answer that can't be copied (a function in it, a class instance as the answer) has the reason `shape`.
+
+`networks` waits 5 seconds for `capabilities`, 2 minutes for `report` and 1 minute for `plan`, `apply` and `check`. After that the call counts as `driver-error` and a late answer is thrown away, so a driver gives its own requests shorter limits and answers `unreachable` itself.
 
 ```js
 {
@@ -121,7 +123,7 @@ It is handed `{ parts }`, the parts wanted out of `networks`, `devices`, `routes
 
 ```js
 {
-	source: { id: "the system's own id" }, // or null
+	source: { id: "the system's own id" }, // { id: null } when the driver can't tell
 	parts: {
 		networks: { state: "complete", rows: [] },
 		devices: { state: "failed", reason: "rate-limited", retry: { after: 30 } }
@@ -159,7 +161,7 @@ Only these are kept; anything else becomes `unknown`. A driver never puts its ow
 | `switched-off` | it is switched off |
 | `version-too-old` | the system's version is too old |
 | `not-configured` | the driver isn't set up yet |
-| `driver-error` | the driver threw (set by `networks`) |
+| `driver-error` | the driver threw or didn't answer in time (set by `networks`) |
 | `driver-off` | the driver isn't there (set by `networks`) |
 
 ### Running the suite

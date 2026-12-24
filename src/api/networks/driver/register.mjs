@@ -56,7 +56,7 @@ export function register(descriptor) {
 	const kept = {};
 	for (const name of [...REQUIRED, ...WRITING].filter(has)) {
 		const path = named[name];
-		if (typeof path === "function") throw refuse(`leaves.${name}`, `leaves.${name} is a function — hand over the api path of one of your own leaves ("networks.driver.${id}.${name}"), not the function`);
+		if (typeof path === "function") throw refuse(`leaves.${name}`, `leaves.${name} is a function — hand over the api path of one of your own leaves as text, not the function`);
 		kept[name] = self.host.callback.check(owner, path);
 	}
 	const unknown = [

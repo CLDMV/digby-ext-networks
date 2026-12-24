@@ -191,6 +191,7 @@ describe("readReport", () => {
 			{ id: "settings", kind: "settings", upstream: { servers: ["10.0.10.53"] }, override: false, magic: true, search: ["example.net"] }
 		];
 		expect(part({ state: "complete", rows }, "dns")).toEqual(complete(rows));
+		expect(part({ state: "complete", rows: [rows[0], { ...rows[3], id: "s-1" }] }, "dns")).toEqual({ ...complete([rows[0]]), state: "partial", reason: "rows-dropped", dropped: 1 });
 		expect(part({ state: "complete", rows: [rows[0], { id: "x", kind: "zone", domain: "example.com" }] }, "dns")).toEqual({ ...complete([rows[0]]), state: "partial", reason: "rows-dropped", dropped: 1 });
 	});
 

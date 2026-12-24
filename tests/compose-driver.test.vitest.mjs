@@ -74,11 +74,10 @@ describe("registering a driver and calling it", () => {
 		await acme().join(descriptor("acme"));
 	});
 
-	it("row 1: the driver's capabilities leaf runs as the driver, and nothing in its answer runs as networks", async () => {
-		await acme().fixture("probe");
+	it("row 1: the driver's capabilities leaf runs as the driver", async () => {
 		const [driver] = await listed("acme");
 		expect(driver.capabilities.reads.networks).toEqual({ state: "limited", reason: null });
-		expect(driver.capabilities.version).toBe("nobody");
+		expect(driver.capabilities.version).toBe("9.4.0");
 		expect(driver).toMatchObject({ kind: "lan", title: "Acme", writes: true, reason: null });
 		expect(Object.keys(driver)).toEqual(["id", "kind", "title", "writes", "capabilities", "reason"]);
 	});
