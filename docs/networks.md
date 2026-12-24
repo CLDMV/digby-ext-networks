@@ -105,7 +105,7 @@ Answers from what the driver already knows; it asks its source nothing.
 
 Every leaf answers plain data: objects, arrays, text, numbers, booleans and `null`. `networks` keeps a copy; an answer that can't be copied (a function in it, a class instance as the answer) has the reason `shape`.
 
-`networks` waits 5 seconds for `capabilities`, 2 minutes for `report` and 1 minute for `plan`, `apply` and `check`. After that the call counts as `driver-error` and a late answer is thrown away, so a driver gives its own requests shorter limits and answers `unreachable` itself.
+`networks` waits 5 seconds for `capabilities`, 2 minutes for `report` and 1 minute for `plan`, `apply` and `check`. After that the call counts as `driver-error` and a late answer is thrown away, so a driver keeps its whole call shorter than that, not just each request: it ends `report` after 100 seconds and `plan`, `apply` and `check` after 45, and answers with what it has, or `unreachable`. After a limit the old call may still be running when the next one comes, so a driver doesn't hand a running report to a second call.
 
 ```js
 {
