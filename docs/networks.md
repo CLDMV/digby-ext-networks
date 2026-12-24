@@ -33,12 +33,26 @@ A driver is its own extension package that reads one network system (a router's 
 
 ```text
 digby-ext-networks-driver-acme/
+  package.json
   rummage.manifest.mjs
   src/api/networks/driver/acme/
     acme.mjs            activate: registers; deactivate: removes
     capabilities.mjs    what this driver can read and write
     report.mjs          the readings
     plan.mjs            only for a driver that writes, with apply.mjs and check.mjs
+```
+
+`package.json` names the entry file under `exports["./api"]`. Without it the package's `src/api` folder isn't found and nothing is mounted:
+
+```json
+{
+	"main": "./src/api/networks/driver/acme/acme.mjs",
+	"exports": {
+		".": "./src/api/networks/driver/acme/acme.mjs",
+		"./api": "./src/api/networks/driver/acme/acme.mjs",
+		"./package.json": "./package.json"
+	}
+}
 ```
 
 ### Manifest

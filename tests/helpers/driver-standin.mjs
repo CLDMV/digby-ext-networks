@@ -232,6 +232,9 @@ ${withSource(`export default async function capabilities() {
 		...leaves
 	};
 
+	// rummage finds a package's api folder through `exports["./api"]`; without it, only a folder named as the package is.
+	const entry = `./src/api/${base}/${folder}.mjs`;
+	const exported = { ".": entry, "./api": entry, "./package.json": "./package.json" };
 	const opened = ["capabilities", "report", "plan", "apply", "check"].map((leaf) => [`/${at}.${leaf}`, [NETWORKS]]);
 	const manifest = {
 		protocol: { version: "1.0" },
@@ -241,7 +244,7 @@ ${withSource(`export default async function capabilities() {
 		callers: Object.fromEntries(opened)
 	};
 	const files = {
-		"package.json": JSON.stringify({ name, version: "0.0.1", type: "module", private: true, main: `./src/api/${base}/${folder}.mjs`, dependencies: { [NETWORKS]: "*" } }, null, "\t") + "\n",
+		"package.json": JSON.stringify({ name, version: "0.0.1", type: "module", private: true, main: entry, exports: exported, dependencies: { [NETWORKS]: "*" } }, null, "\t") + "\n",
 		"rummage.manifest.mjs": `export default ${JSON.stringify(manifest, null, "\t")};\n`,
 		"src/lib/source.mjs": `export const source = (${createSource.toString()})();\n`,
 		...Object.fromEntries(Object.entries(texts).map(([leaf, body]) => [`src/api/${base}/${leaf}.mjs`, body]))
