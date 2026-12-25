@@ -81,6 +81,17 @@ describe("settle", () => {
 		expect(w.state.run.shrunk).toBe(new Date(T0 + 80 * MIN).toISOString());
 	});
 
+	it("row 55: a shrink noted by a clock that was ahead lasts an hour from now, not for years", () => {
+		const w = world();
+		w.answer(complete(many(device, 12)), T0);
+		w.answer(complete(many(device, 4)), T0 + 400 * DAY);
+		w.answer(complete(many(device, 4)), T0 + MIN);
+		expect(w.gone()).toEqual([]);
+		expect(w.state.run.shrunk).toBe(new Date(T0 + MIN).toISOString());
+		w.answer(complete(many(device, 4)), T0 + 62 * MIN);
+		expect(w.gone()).toEqual(ids("d", 5, 12));
+	});
+
 	it("row 5: 3 of 4 missing, and exactly half of 10, go at once", () => {
 		const few = world();
 		few.answer(complete(many(device, 4)), T0);

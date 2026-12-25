@@ -129,6 +129,8 @@ export function settle({ name, part, have, run, now, trust }) {
 	const going = present.filter((sighting) => missing.includes(sighting));
 	const short = present.length >= 5 && going.length * 2 > present.length;
 	let shrunk = short ? before.shrunk : null;
+	// Set by a clock that was ahead: the hour starts now.
+	if (shrunk > at) shrunk = at;
 	let believed = complete;
 	if (complete && short) {
 		if (trust || (shrunk && now - Date.parse(shrunk) >= HOUR)) shrunk = null;

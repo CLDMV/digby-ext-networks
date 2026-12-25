@@ -22,7 +22,8 @@
  * wait is null.
  *
  * There are two places for one, and neither ever changes the other: the DRIVER's, on its `source` row, and a PART's own,
- * on its `run` row. What holds a part is the longer of the two (`holding`). Whether it is due, what a page shows and what
+ * on its `run` row. A third, `unstored`, holds the driver when its answer couldn't be stored: that one is in memory, since
+ * the store is what failed. What holds a part is the longest of them (`holding`). Whether it is due, what a page shows and what
  * "Read now" answers all come from that one wait, and what ends a wait depends only on the wait's own reason.
  */
 
@@ -31,6 +32,8 @@ import { PARTS } from "./contract.mjs";
 const NEVER = "9999-12-31T00:00:00.000Z";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+/** No wait with an end is longer than this: a rate limit's `retry.after` is a day at most. */
+const LONGEST = 24 * HOUR;
 /** The pauses after the first, second, third and every later failure in a row. */
 const BACKOFF = Object.freeze([1, 2, 5, 15].map((minutes) => minutes * MINUTE));
 
@@ -79,55 +82,73 @@ function longer(a, b) {
 	return rule(b.reason).ends.length < rule(a.reason).ends.length ? b : a;
 }
 
-/** The wait that holds a part now, or null when it is due. */
-function holding(source, row, now) {
+/** The wait that holds a part now, or null when it is due. One that ends later than any can was set by a wrong clock. */
+function holding({ source, row, unstored, now }) {
 	const wait = longer(source?.wait, row?.wait);
-	return end(wait) > now ? wait : null;
+	const held = longer(wait, unstored);
+	const left = end(held) - now;
+	return left > 0 && (left === Infinity || left <= LONGEST) ? held : null;
+}
+
+/** The wait after one more failure for this reason. */
+function another(reason, before, now, retry) {
+	const tries = (before?.tries ?? 0) + 1;
+	return { until: stamp(now + rule(reason).pause({ tries, retry })), reason, tries };
 }
 
 /**
  * The parts to ask a driver for now.
- * @param {{ source: object|null, rows: object[], now: number }} held — the driver's source row and run rows
+ * @param {{ source: object|null, rows: object[], unstored?: object|null, now: number }} held — the driver's source row, its
+ *   run rows, and the wait of an answer that couldn't be stored
  * @returns {string[]}
  */
-export function due({ source, rows, now }) {
-	return PARTS.filter((part) => !holding(source, rowOf(rows, part), now));
+export function due({ source, rows, unstored, now }) {
+	return PARTS.filter((part) => !holding({ source, row: rowOf(rows, part), unstored, now }));
 }
 
 /**
  * What a page says of a part: why it isn't being read, or how its last try went, and when it is asked again. `next` is
  * null only when no time ends the wait, and then there is a reason.
- * @param {{ there?: boolean, source: object|null, row: object|null, now: number }} given — `there`: the driver is registered
+ * @param {{ there?: boolean, source: object|null, row: object|null, unstored?: object|null, now: number }} given — `there`: the driver is registered
  * @returns {{ reason: string|null, next: string|null }}
  */
-export function told({ there = true, source, row, now }) {
+export function told({ there = true, source, row, unstored, now }) {
 	if (!there) return { reason: "driver-off", next: null };
-	const wait = holding(source, row, now);
+	const wait = holding({ source, row, unstored, now });
 	return { reason: wait?.reason ?? row?.reason ?? null, next: end(wait) === Infinity ? null : (wait?.until ?? stamp(now)) };
 }
 
 /**
  * What "Read now" answers, once it has ended what it can.
- * @param {{ source: object|null, rows: object[], now: number }} held
+ * @param {{ source: object|null, rows: object[], unstored?: object|null, now: number }} held
  * @returns {string|null} why nothing will be read, or null when something will
  */
-export function refused({ source, rows, now }) {
-	if (due({ source, rows, now }).length) return null;
-	return told({ source, row: rowOf(rows, PARTS[0]), now }).reason;
+export function refused({ source, rows, unstored, now }) {
+	if (due({ source, rows, unstored, now }).length) return null;
+	return told({ source, row: rowOf(rows, PARTS[0]), unstored, now }).reason;
 }
 
 /**
- * The stored waits as an event leaves them. "Read now" ends a wait but not the failures in a row: nothing got better.
+ * The waits as an event leaves them. "Read now" ends a wait but not the failures in a row: nothing got better.
  * @param {"registered"|"read"|"changed"} event
- * @param {{ source: object|null, rows: object[] }} held
- * @returns {{ source: object|null, rows: object[] }} a wait the event doesn't end is the same object
+ * @param {{ source: object|null, rows: object[], unstored?: object|null }} held
+ * @returns {{ source: object|null, rows: object[], unstored?: object|null }} a wait the event doesn't end is the same object
  */
-export function ended(event, { source, rows }) {
+export function ended(event, { source, rows, unstored }) {
 	const left = (wait) => {
 		if (!wait || !rule(wait.reason).ends.includes(event)) return wait;
 		return event === "read" ? { ...wait, until: null } : null;
 	};
-	return { source: source && { ...source, wait: left(source.wait) }, rows: rows.map((row) => ({ ...row, wait: left(row.wait) })) };
+	return { source: source && { ...source, wait: left(source.wait) }, rows: rows.map((row) => ({ ...row, wait: left(row.wait) })), unstored: left(unstored) };
+}
+
+/**
+ * The driver's wait after an answer that couldn't be stored: without it the driver would be asked again at every look.
+ * @param {object|null} before — the one before it, when that failed as well
+ * @param {number} now
+ */
+export function missed(before, now) {
+	return another("unknown", before, now);
 }
 
 /**
@@ -152,10 +173,9 @@ export function after({ source, rows, outcomes, kind, pauses, now }) {
 			parts[part] = { until: stamp(now + usual), reason: null, tries: 0 };
 			continue;
 		}
-		const { whole, pause } = rule(reason);
+		const { whole } = rule(reason);
 		const everything = whole && !unasked;
-		const tries = ((everything ? source : rowOf(rows, part))?.wait?.tries ?? 0) + 1;
-		const wait = { until: stamp(now + pause({ tries, retry })), reason, tries };
+		const wait = another(reason, (everything ? source : rowOf(rows, part))?.wait, now, retry);
 		if (everything) driver = longer(driver, wait);
 		else parts[part] = wait;
 	}

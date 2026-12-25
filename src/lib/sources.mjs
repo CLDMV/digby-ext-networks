@@ -20,7 +20,7 @@
 
 import { PARTS, readable } from "./contract.mjs";
 import { get, list } from "./drivers.mjs";
-import { lastCapabilities } from "./run.mjs";
+import { lastCapabilities, lastUnstored } from "./run.mjs";
 import { readRuns, readSources } from "./store.mjs";
 import { told } from "./wait.mjs";
 
@@ -40,17 +40,18 @@ export async function sources() {
 		const source = stored.find(({ driver }) => driver === id) ?? null;
 		const rows = runs.filter(({ driver }) => driver === id);
 		const can = lastCapabilities(id);
+		const unstored = lastUnstored(id);
 		const parts = PARTS.flatMap((part) => {
 			const row = rows.find((run) => run.part === part);
 			if (!row) return [];
-			const { reason, next } = told({ there: Boolean(entry), source, row, now: Date.now() });
+			const { reason, next } = told({ there: Boolean(entry), source, row, unstored, now: Date.now() });
 			return [[part, { state: row.state, reason, tried: row.tried, complete: row.complete, next }]];
 		});
 		return {
 			id,
 			title: entry?.title ?? id,
 			kind: entry?.kind ?? source.kind,
-			ok: fine(source?.other, rows, can),
+			ok: !unstored && fine(source?.other, rows, can),
 			other: source?.other ?? null,
 			capabilities: can,
 			parts: Object.fromEntries(parts)

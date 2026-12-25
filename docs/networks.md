@@ -41,6 +41,8 @@ A wait ends when its time is over, or before that:
 
 Changing a pause in the settings counts from the next answer on. While a driver is switched off nothing is asked and its waits stay; the page then says `driver-off`.
 
+When an answer can't be stored (a full disk, for example), nothing of it is kept, and the driver is asked again after 1, 2, 5, then every 15 minutes, so that it isn't asked without end. The page says `unknown` and the source isn't `ok` until storing works again. The log holds a code, never what was being stored.
+
 **Why nothing disappears when the router is silent.** Only a complete answer can make a device or network count as gone. A failed reading changes nothing but the age, and a partial one only adds and updates. A device's missing time grows with each complete answer without it, by at most one hour, so a source that was silent for a week adds hardly anything. When more than half of at least five rows would go at once, the answer is taken as partial until a complete answer at least an hour later still says so.
 
 A value the source didn't give never replaces a known one: whether a device is a guest, what a network is for, and a device's last address (unless another device has that address now). The same holds for when a device was last seen: when it goes offline and the source gives no time, it is the time of the last answer that said it was online.
@@ -158,6 +160,8 @@ It is handed `{ parts }`, the parts wanted out of `networks`, `devices`, `routes
 ```
 
 A part is `complete`, `partial` or `failed`. `partial` and `failed` carry a reason; `failed` carries no rows. `retry.after` is whole seconds, 1 to 86400. Each row has an `id` as text that stays the same from one reading to the next. Times are ISO text, `lease` is seconds, a value that isn't known is `null` and a list that isn't known is empty. Fields that aren't listed here are dropped.
+
+There are limits. A text longer than 1024 characters, or a time that isn't ISO text, counts as not known. An id longer than 256 characters counts as no id, so its row is dropped and the part is `partial`. Of a list in a row the first 256 entries are used. A part with more than 10,000 rows has failed with `shape`.
 
 | part | fields besides `id` |
 |---|---|

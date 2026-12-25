@@ -20,7 +20,7 @@
 import { describe, expect, it } from "vitest";
 import { REASONS } from "../src/lib/contract.mjs";
 import { EVENTS as REAL, after, due, ended, refused, told } from "../src/lib/wait.mjs";
-import { HOUR, MIN, T0 } from "./helpers/reports.mjs";
+import { DAY, HOUR, MIN, T0 } from "./helpers/reports.mjs";
 import { DECIDED, EVENTS, PARTS, lengthOf } from "./helpers/waits.mjs";
 
 const PAUSES = { lan: { devices: 60, other: 600 }, overlay: { devices: 300, other: 600 } };
@@ -120,5 +120,15 @@ describe("wait", () => {
 		expect(refused({ source: null, rows: all, now: T0 })).toBe("certificate-changed");
 		expect(refused({ source: { wait: shut }, rows: [], now: T0 })).toBe("certificate-changed");
 		expect(refused({ source: null, rows: all.slice(1), now: T0 })).toBe(null);
+	});
+
+	it("row 54: a wait set by a clock that was ahead doesn't hold for years; a day's rate limit does hold", () => {
+		const rows = [];
+		const ahead = { wait: wait(400 * DAY, "unreachable") };
+		expect(due({ source: ahead, rows, now: T0 })).toEqual(PARTS);
+		expect(told({ source: ahead, row: null, now: T0 })).toEqual({ reason: null, next: at(0) });
+		const day = { wait: answered({ outcomes: { devices: failure("rate-limited", { retry: { after: 86400 } }) } }).driver };
+		expect(due({ source: day, rows, now: T0 })).toEqual([]);
+		expect(due({ source: { wait: wait(Infinity, "certificate-changed") }, rows, now: T0 })).toEqual([]);
 	});
 });

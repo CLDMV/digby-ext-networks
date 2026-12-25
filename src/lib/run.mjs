@@ -14,8 +14,9 @@
  */
 
 /*
- * ONE ROUND FOR ONE DRIVER (CLDMV/digby#19): ask, settle, store, announce. Waits are only ever in the store: an event is
- * applied to them there, and each look reads them there. In memory is what a restart brings again or may forget.
+ * ONE ROUND FOR ONE DRIVER (CLDMV/digby#19): ask, settle, store, announce. Waits are in the store: an event is applied to
+ * them there, and each look reads them there. Only the wait after an answer that couldn't be stored is in memory
+ * (`unstored`), with what a restart brings again or may forget.
  *
  * THE NUMBER: each registration, removal and `driver.changed` gives the driver a new one. A look and its round belong to
  * the number they began with, and end without asking or storing anything once it is over. The registration is applied to
@@ -34,23 +35,23 @@ import { writeNetworks } from "./records.mjs";
 import { readReport } from "./report.mjs";
 import { settle, trusted, whose } from "./settle.mjs";
 import { readRuns, readSightings, readSource, writeRun, writeSightings, writeSource } from "./store.mjs";
-import { after, due, ended, refused } from "./wait.mjs";
+import { after, due, ended, missed, refused } from "./wait.mjs";
 
 /** How often a driver's job looks whether something is due, in milliseconds. */
 const LOOK = 5_000;
 
-const _memo = new Map(); // driver id → { number, applied, reads, capabilities }
+const _memo = new Map(); // driver id → { number, applied, reads, capabilities, unstored }
 const _jobs = new Map(); // driver id → the job's handle
 let _host = null; // what `begin` captured
 
 function memo(id) {
-	if (!_memo.has(id)) _memo.set(id, { number: 0, applied: 0, reads: 0, capabilities: null });
+	if (!_memo.has(id)) _memo.set(id, { number: 0, applied: 0, reads: 0, capabilities: null, unstored: null });
 	return _memo.get(id);
 }
 
-/** The stored source row and run rows of a driver. */
+/** The stored source row and run rows of a driver, and the wait of an answer that couldn't be stored. */
 async function waits(driver) {
-	return { source: await readSource(driver), rows: await readRuns({ driver }) };
+	return { source: await readSource(driver), rows: await readRuns({ driver }), unstored: lastUnstored(driver) };
 }
 
 /** What has begun for this driver no longer counts: it belongs to a number that is over. */
@@ -59,14 +60,17 @@ function outdate(id) {
 }
 
 /** Store what an event ends of the driver's waits, and answer the waits as they are now. */
-function store(event, id) {
-	return self.host.actions.run("networks.event", async () => {
+async function store(event, id) {
+	const m = memo(id);
+	const left = await self.host.actions.run("networks.event", async () => {
 		const before = await waits(id);
 		const now = ended(event, before);
 		if (now.source?.wait !== before.source?.wait) await writeSource(now.source);
 		for (const [i, row] of now.rows.entries()) if (row.wait !== before.rows[i].wait) await writeRun(row);
 		return now;
 	});
+	m.unstored = left.unstored;
+	return left;
 }
 
 /**
@@ -93,6 +97,11 @@ export async function readNow(id) {
 /** What the driver said it can read at its last round, or null. */
 export function lastCapabilities(id) {
 	return _memo.get(id)?.capabilities ?? null;
+}
+
+/** The wait since this driver's last answer couldn't be stored, or null. */
+export function lastUnstored(id) {
+	return _memo.get(id)?.unstored ?? null;
 }
 
 /** A registration or removal of a driver: one job for each that is there, whatever came before. */
@@ -204,8 +213,15 @@ async function keep(entry, parts, heard) {
 	return true;
 }
 
+/** An error as a code. Its text can hold what was being stored, names and addresses too, so it goes nowhere. */
+function codeOf(err) {
+	for (let at = err, depth = 0; at && depth < 5; at = at.cause, depth++) if (typeof at.code === "string" && /^[\w-]{1,40}$/.test(at.code)) return at.code;
+	return "unknown";
+}
+
 /**
- * The job's look at one driver: done at once when nothing is due.
+ * The job's look at one driver: done at once when nothing is due. When it can't store, the driver waits as after any
+ * other failure, and only a code is logged.
  * @param {string} id
  */
 export async function round(id) {
@@ -213,6 +229,18 @@ export async function round(id) {
 	if (!entry) return;
 	const m = memo(id);
 	const { number, reads } = m;
+	try {
+		await look(entry, m, { number, reads });
+	} catch (err) {
+		console.warn(`[networks] driver ${id}: not stored: ${codeOf(err)}`);
+		if (m.number !== number) return;
+		const held = { source: null, rows: [], unstored: missed(m.unstored, Date.now()) };
+		m.unstored = (m.reads === reads ? held : ended("read", held)).unstored;
+	}
+}
+
+async function look(entry, m, { number, reads }) {
+	const { id } = entry;
 	const current = () => m.number === number;
 	const held = m.applied === number ? await waits(id) : await store("registered", id);
 	if (!current()) return;
@@ -223,6 +251,7 @@ export async function round(id) {
 	// Nothing outside the action changes before it has committed: a conflict runs it again from the start.
 	const stored = await self.host.actions.run("networks.settle", () => current() && keep(entry, parts, heard));
 	if (!stored) return;
+	m.unstored = null;
 	m.capabilities = heard.capabilities ?? m.capabilities;
 	// "Read now" since it began: it ends the waits this answer has just set too.
 	if (m.reads !== reads) await store("read", id);

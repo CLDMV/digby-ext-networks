@@ -18,6 +18,7 @@
  * stored, and what an answer that comes too late changes. Only `Date` is faked unless a row says so.
  */
 
+import { inspect } from "node:util";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { scratchDir } from "@cldmv/rummage/testing";
 import { descriptor } from "./helpers/driver-standin.mjs";
@@ -311,8 +312,68 @@ describe("what of an answer is stored", () => {
 		await t.api.networks.driver.acme.join(descriptor("acme", { writes: false }));
 		await round(t, "acme", 0);
 		broken();
-		await round(t, "acme", 0);
+		await round(t, "acme", MIN);
 		expect(calls()).toBe(count + 2);
+	});
+
+	it("row 52: a driver whose answers can't be stored isn't asked at every look, and the log holds nothing of them", { timeout: 180_000 }, async () => {
+		await start();
+		await round(t);
+		const said = [];
+		const spies = ["log", "info", "warn", "error"].map((name) => vi.spyOn(console, name).mockImplementation((...args) => said.push(inspect(args, { depth: 9 }))));
+		const values = 'params: {"name":{"reported":"device-1"},"mac":"00:00:5e:00:53:01"}';
+		const off = t.fault("host.state.changed", { reject: Object.assign(new Error(`Failed query: update\n${values}`), { params: [values] }) });
+		try {
+			const count = calls();
+			await round(t);
+			expect(calls()).toBe(count + 1);
+			for (let look = 0; look < 11; look++) await round(t, "acme", 5 * SECOND);
+			expect(calls()).toBe(count + 1);
+			expect(await source(t)).toMatchObject({ ok: false, parts: { devices: { state: "complete", reason: "unknown" } } });
+			await round(t, "acme", 5 * SECOND);
+			expect(calls()).toBe(count + 2);
+			await round(t, "acme", 119 * SECOND);
+			expect(calls()).toBe(count + 2);
+			// "Read now" ends this wait too, and the next failure waits longer still.
+			expect(await act(t, "source.read", { driver: "acme" })).toEqual({ reason: null });
+			await round(t, "acme", 0);
+			expect(calls()).toBe(count + 3);
+			await round(t, "acme", 299 * SECOND);
+			expect(calls()).toBe(count + 3);
+			off();
+			await round(t, "acme", SECOND);
+			expect(calls()).toBe(count + 4);
+			expect(await source(t)).toMatchObject({ ok: true, parts: { devices: { state: "complete", reason: null } } });
+		} finally {
+			off();
+			for (const spy of spies) spy.mockRestore();
+		}
+		const lines = said.join("\n");
+		expect(lines).toContain("[networks] driver acme: not stored: ");
+		for (const private_ of ["device-1", "00:00:5e"]) expect(lines).not.toContain(private_);
+	});
+
+	it("row 53: what is too long, too much or no time isn't stored, and takes nothing away", { timeout: 120_000 }, async () => {
+		await start();
+		const long = "x".repeat(1025);
+		acme.rows.devices = [
+			device(1, { name: { given: null, reported: long, full: "n".repeat(1024) }, seen: "yesterday", tags: [long, ...Array.from({ length: 299 }, (_, i) => `t-${i}`)] }),
+			device(2, { id: "d".repeat(257) }),
+			device(3)
+		];
+		await round(t);
+		const found = () => sightings(t, "devices").map(({ external, gone }) => [external, gone]).sort();
+		const run = () => table(t, "networks__run").find((row) => row.part === "devices");
+		expect(found()).toEqual([["d-1", null], ["d-3", null]]);
+		expect(run()).toMatchObject({ state: "partial", reason: "rows-dropped" });
+		const row = JSON.parse(sightings(t, "devices").find((item) => item.external === "d-1").row);
+		expect(row).toMatchObject({ name: { reported: null, full: "n".repeat(1024) }, seen: null });
+		expect([row.tags.length, row.tags[0]]).toEqual([255, "t-0"]);
+
+		acme.rows.devices = many(device, 10_001);
+		await round(t);
+		expect(found()).toEqual([["d-1", null], ["d-3", null]]);
+		expect(run()).toMatchObject({ state: "failed", reason: "shape" });
 	});
 
 	it("row 18: a sighting that changes 100 times leaves no history", { timeout: 300_000 }, async () => {

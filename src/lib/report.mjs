@@ -21,13 +21,18 @@
 import { address, range } from "./address.mjs";
 import { PARTS, PARTSTATES, isRecord, reason } from "./contract.mjs";
 
-const text = (value) => (typeof value === "string" ? value : null);
+/** The most that is taken from a source: characters of a text and of an id, entries of a list, rows of a part. */
+const MOST = Object.freeze({ text: 1024, id: 256, list: 256, rows: 10_000 });
+
+const text = (value) => (typeof value === "string" && value.length <= MOST.text ? value : null);
+const ident = (value) => (typeof value === "string" && value && value.length <= MOST.id ? value : null);
+const time = (value) => (typeof value === "string" && /^\d{4}-\d\d-\d\dT[\d:.]{5,20}(Z|[+-]\d\d:\d\d)$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : null);
 const flag = (value) => (typeof value === "boolean" ? value : null);
 const number = (value) => (Number.isFinite(value) ? value : null);
 const oneOf = (...words) => (value) => (words.includes(value) ? value : null);
 const shape = (value, fields) => Object.fromEntries(Object.entries(fields).map(([key, read]) => [key, read(Object.hasOwn(value, key) ? value[key] : undefined)]));
 const record = (fields) => (value) => (isRecord(value) ? shape(value, fields) : null);
-const list = (read) => (value) => (Array.isArray(value) ? value.map(read).filter((item) => item !== null) : []);
+const list = (read) => (value) => (Array.isArray(value) ? value.slice(0, MOST.list).map(read).filter((item) => item !== null) : []);
 
 /** The fields of a row besides `id`, per part. */
 const ROWS = {
@@ -46,7 +51,7 @@ const ROWS = {
 		name: record({ given: text, reported: text, full: text }),
 		shared: flag,
 		online: flag,
-		seen: text,
+		seen: time,
 		tags: list(text),
 		addresses: list(record({ value: text, network: text, fixed: flag })),
 		hints: record({ addresses: list(text) })
@@ -98,7 +103,7 @@ function addressed(part, row, wire) {
 	return row;
 }
 
-/** The usable rows. A row without an id (`unnamed`) is missing and nobody can say which; a repeated id is not. */
+/** The usable rows. A row without a usable id (`unnamed`) is missing and nobody can say which; a repeated id is not. */
 function readRows(part, rows, wire) {
 	const kept = [];
 	const seen = new Set();
@@ -107,8 +112,8 @@ function readRows(part, rows, wire) {
 	let unnamed = false;
 	for (const row of rows) {
 		const fields = fieldsOf(part, row);
-		const id = fields ? row.id : null;
-		if (typeof id !== "string" || !id) {
+		const id = fields ? ident(row.id) : null;
+		if (id === null) {
 			dropped++;
 			unnamed = true;
 			continue;
@@ -133,7 +138,7 @@ function readRows(part, rows, wire) {
 function readPart(part, value, wire) {
 	const given = isRecord(value) ? value : {};
 	const state = PARTSTATES.includes(given.state) ? given.state : null;
-	if (state === null || (state !== "failed" && !Array.isArray(given.rows))) return { state: "failed", reason: "shape", retry: null, rows: [], dropped: 0, unsure: [] };
+	if (state === null || (state !== "failed" && !(Array.isArray(given.rows) && given.rows.length <= MOST.rows))) return { state: "failed", reason: "shape", retry: null, rows: [], dropped: 0, unsure: [] };
 	const after = given.retry?.after;
 	const retry = Number.isInteger(after) && after >= 1 && after <= 86400 ? { after } : null;
 	const { rows, dropped, unnamed, unsure } = state === "failed" ? { rows: [], dropped: 0, unnamed: false, unsure: [] } : readRows(part, given.rows, wire);
@@ -153,9 +158,8 @@ export function readReport(answer, asked, wire) {
 	const given = isRecord(answer) ? answer : {};
 	const parts = isRecord(given.parts) ? given.parts : {};
 	const wanted = PARTS.filter((part) => Array.isArray(asked) && asked.includes(part));
-	const source = given.source?.id;
 	return {
-		source: { id: typeof source === "string" && source ? source : null },
+		source: { id: ident(given.source?.id) },
 		parts: Object.fromEntries(wanted.map((part) => [part, readPart(part, parts[part], wire)]))
 	};
 }
