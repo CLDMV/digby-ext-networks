@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-24T00:07:15-08:00 (1798099635)
+ *	@Last modified time: 2026-12-25T13:55:07-08:00 (1798235707)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -63,6 +63,11 @@ const READS = Object.freeze(["networks", "devices", "fixed", "routes", "dns"]);
  */
 export function isRecord(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** @returns {boolean} whether a part with this capability is asked for */
+export function readable(capability) {
+	return capability.state === "ready" || capability.state === "limited";
 }
 
 /**

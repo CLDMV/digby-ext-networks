@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-23T23:47:18-08:00 (1798098438)
+ *	@Last modified time: 2026-12-25T13:55:07-08:00 (1798235707)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -27,7 +27,9 @@
 
 import { setupSettings } from "@cldmv/rummage/storage";
 import { settings as _settingsSchema } from "../../../sql/settings.mjs";
+import { self } from "@cldmv/rummage/runtime";
 import { clear } from "../../lib/drivers.mjs";
+import { begin, end } from "../../lib/run.mjs";
 // Uncomment when you have tables to query:
 // import { eq } from "@cldmv/rummage/storage";
 // import { someTable } from "../../../sql/schema.mjs";
@@ -41,6 +43,14 @@ export function activate(context) {
 	// cross-extension call into our settings leaves.
 	setupSettings({ settings: _settingsSchema, scope: context.storage, extId: context.extId });
 
+	// A driver's job and the page's reads run later than this call, where `self` isn't bound: they hold these.
+	begin({ every: self.host.scheduler.every, round: self.networks.source.round, setting: context.storage.settings.get });
+	// What a device reads the live state through (the manifest's `state`).
+	const devices = self.networks.device.list;
+	const sources = self.networks.source.list;
+	context.commands.register("networks.device.list", () => devices());
+	context.commands.register("networks.source.list", () => sources());
+
 	// Reading own settings (fast — the storage tier directly, no access check for self):
 	// const theme = await context.storage.settings.get("theme");
 	// Reading own custom tables:
@@ -53,5 +63,6 @@ export function activate(context) {
 
 export function deactivate() {
 	// Tear down anything not auto-disposed.
+	end();
 	clear();
 }

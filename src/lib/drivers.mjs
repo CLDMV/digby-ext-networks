@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-24T00:07:15-08:00 (1798099635)
+ *	@Last modified time: 2026-12-25T13:55:07-08:00 (1798235707)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -22,6 +22,21 @@ import { self } from "@cldmv/rummage/runtime";
 import { data } from "./contract.mjs";
 
 const _drivers = new Map();
+const _watchers = new Set();
+
+function tell(id, there) {
+	for (const watcher of _watchers) watcher(id, there);
+}
+
+/** Hear every registration (`there` true) and removal. */
+export function watch(watcher) {
+	_watchers.add(watcher);
+}
+
+/** @returns {object|null} the entry of this id */
+export function get(id) {
+	return _drivers.get(id) ?? null;
+}
 
 /** How long a driver may take, in milliseconds. A page waits for `capabilities`, and rummage ends a page's action after 15 seconds. */
 const LIMITS = Object.freeze({ capabilities: 5_000, report: 120_000, plan: 60_000, apply: 60_000, check: 60_000 });
@@ -32,8 +47,11 @@ const LIMITS = Object.freeze({ capabilities: 5_000, report: 120_000, plan: 60_00
  */
 export function add(entry) {
 	_drivers.set(entry.id, entry);
+	tell(entry.id, true);
 	return () => {
-		if (_drivers.get(entry.id) === entry) _drivers.delete(entry.id);
+		if (_drivers.get(entry.id) !== entry) return;
+		_drivers.delete(entry.id);
+		tell(entry.id, false);
 	};
 }
 
@@ -44,6 +62,7 @@ export function list() {
 
 export function clear() {
 	_drivers.clear();
+	_watchers.clear();
 }
 
 function note(id, leaf, why) {

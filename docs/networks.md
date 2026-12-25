@@ -25,6 +25,22 @@ instances). Remember the EXTENT RULE: `self`/scoped bindings only dereference in
 that entered through the composed api — capture what a stored closure needs during
 `activate()`/your render (`context.own` is your own composed node, handed to you).
 
+## How sources are read
+
+`networks` asks each driver by itself and keeps what it answered. A router or other `lan` driver is asked for its devices every minute and for its networks and DNS every 10 minutes; an `overlay` driver every 5 minutes for devices and every 10 for the rest. These pauses are settings, from 10 seconds to one hour. A part the driver says it can't read isn't asked for, and what is already stored of it stays.
+
+After a failure the next try depends on the reason (see the table of reason codes). Some reasons hold the whole driver, so that one refused key isn't tried again by the other parts. The wait is kept across a restart. A reading is given up after two minutes and tried again, and an answer that comes after that is thrown away.
+
+**Why nothing disappears when the router is silent.** Only a complete answer can make a device or network count as gone. A failed reading changes nothing but the age, and a partial one only adds and updates. A device's missing time grows with each complete answer without it, by at most one hour, so a source that was silent for a week adds hardly anything. When more than half of at least five rows would go at once, the answer is taken as partial until a complete answer at least an hour later still says so.
+
+A value the source didn't give never replaces a known one: whether a device is a guest, what a network is for, and a device's last address (unless another device has that address now).
+
+**Another console.** When a driver's source suddenly is a different one (a replaced or reset console, a wrong address), nothing of its answers is stored and nothing goes. A person can take the new one over; its next complete answer then counts at once.
+
+**Read now** ends the waits and reads the driver within a few seconds. It doesn't end the wait after a changed certificate: that takes a change in the driver.
+
+A driver calls `self.networks.driver.changed({ id })` when its key, its address or its accepted certificate has changed. Only the package that registered the id may.
+
 ## Writing a driver
 
 A driver is its own extension package that reads one network system (a router's controller, an overlay network) and answers in one shared form. `networks` calls it; it never calls a system itself. The example below is a driver called `acme`.
@@ -146,23 +162,23 @@ A part is `complete`, `partial` or `failed`. `partial` and `failed` carry a reas
 
 Only these are kept; anything else becomes `unknown`. A driver never puts its own text in a reason.
 
-| code | meaning |
-|---|---|
-| `unreachable` | the system can't be reached |
-| `refused-key` | it refused the key or login |
-| `certificate-changed` | its certificate is not the one accepted before |
-| `rate-limited` | it asked for fewer requests |
-| `right-missing` | the key lacks a right that is needed |
-| `shape` | the answer has a form the driver doesn't know |
-| `detail-failed` | a follow-up request for details failed |
-| `rows-dropped` | some rows couldn't be used |
-| `needs-login` | a login is needed for this |
-| `offline-needs-login` | offline devices are only visible with a login |
-| `switched-off` | it is switched off |
-| `version-too-old` | the system's version is too old |
-| `not-configured` | the driver isn't set up yet |
-| `driver-error` | the driver threw or didn't answer in time (set by `networks`) |
-| `driver-off` | the driver isn't there (set by `networks`) |
+| code | meaning | what Digby does |
+|---|---|---|
+| `unreachable` | the system can't be reached | tries again after 1, 2, 5, then every 15 minutes |
+| `refused-key` | it refused the key or login | tries once an hour |
+| `certificate-changed` | its certificate is not the one accepted before | stops until the driver says it has changed |
+| `rate-limited` | it asked for fewer requests | waits `retry.after`, else 5 minutes |
+| `right-missing` | the key lacks a right that is needed | tries that part once an hour |
+| `shape` | the answer has a form the driver doesn't know | tries that part after 1, 2, 5, then every 15 minutes |
+| `detail-failed` | a follow-up request for details failed | uses what came |
+| `rows-dropped` | some rows couldn't be used | uses what came |
+| `needs-login` | a login is needed for this | tries that part once an hour |
+| `offline-needs-login` | offline devices are only visible with a login | tries that part once an hour |
+| `switched-off` | it is switched off | tries that part once an hour |
+| `version-too-old` | the system's version is too old | tries that part once an hour |
+| `not-configured` | the driver isn't set up yet | waits until the driver registers or says it has changed |
+| `driver-error` | the driver threw or didn't answer in time (set by `networks`) | tries again after 1, 2, 5, then every 15 minutes |
+| `driver-off` | the driver isn't there (set by `networks`) | waits until the driver registers or says it has changed |
 
 ### Running the suite
 
