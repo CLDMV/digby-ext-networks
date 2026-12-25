@@ -142,6 +142,7 @@ async function keep(entry, parts, heard) {
 	const rowFor = (part) => rows.find((row) => row.part === part) ?? { driver, part, tried: null, complete: null, state: null, reason: null, tries: 0, wait: null, shrunk: null };
 	const next = {};
 	const changed = [];
+	let networks = null;
 	for (const part of parts) {
 		const run = rowFor(part);
 		const outcome = outcomes[part];
@@ -153,10 +154,11 @@ async function keep(entry, parts, heard) {
 		const have = await readSightings({ driver, part });
 		const result = settle({ name: part, part: outcome, have, run, now, trust: trusted(stored, run) });
 		await writeSightings(driver, part, result);
-		if (part === "networks") await writeNetworks(driver, outcome.rows, result.renamed);
+		if (part === "networks") networks = { rows: outcome.rows, renamed: result.renamed };
 		next[part] = result.run;
 		changed.push(...result.ids);
 	}
+	if (networks) await writeNetworks(driver, networks.rows, networks.renamed);
 	const waits = after({ rows, outcomes, kind: entry.kind, pauses: await pauses(), now });
 	for (const [part, wait] of Object.entries(waits)) next[part] = { ...(next[part] ?? rowFor(part)), ...wait };
 	for (const row of Object.values(next)) await writeRun(row);
