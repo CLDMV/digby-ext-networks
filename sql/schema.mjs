@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-23T23:47:18-08:00 (1798098438)
+ *	@Last modified time: 2026-12-25T13:52:01-08:00 (1798235521)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -31,15 +31,57 @@
  *   4. Migrations auto-apply on next app boot — extensions never call
  *      a migration API themselves.
  *
- * Drop this file entirely if your extension doesn't need custom tables.
+ * What the drivers said, kept (CLDMV/digby#19). The words of a source are not records: a phone going to sleep is
+ * not a change anybody made, so nothing here has a history. `src/lib/store.mjs` is the only reader and writer.
  */
 
-// Example — uncomment the import and the table, then rename, or replace with your own tables.
-//
-// import { table, integer, text } from "@cldmv/rummage/storage";
-//
-// export const rows = table("networks__rows", {
-// 	id: integer("id").primaryKey({ autoIncrement: true }),
-// 	label: text("label").notNull(),
-// 	addedAt: integer("added_at").notNull()
-// });
+import { table, integer, text, uniqueIndex } from "@cldmv/rummage/storage";
+
+/** The last known row of each thing a driver reported: per driver, part and the driver's own id. */
+export const sightings = table(
+	"networks__sighting",
+	{
+		id: text("id").primaryKey(),
+		driver: text("driver").notNull(),
+		part: text("part").notNull(),
+		external: text("external").notNull(),
+		row: text("row", { mode: "json" }).notNull(),
+		first: text("first").notNull(),
+		last: text("last").notNull(),
+		gone: text("gone"),
+		missing: text("missing", { mode: "json" })
+	},
+	(t) => [uniqueIndex("networks__sighting_key").on(t.driver, t.part, t.external)]
+);
+
+/** How the reading of one part of one driver stands, and when it is asked next. */
+export const runs = table(
+	"networks__run",
+	{
+		id: text("id").primaryKey(),
+		driver: text("driver").notNull(),
+		part: text("part").notNull(),
+		tried: text("tried"),
+		complete: text("complete"),
+		state: text("state"),
+		reason: text("reason"),
+		tries: integer("tries").notNull(),
+		wait: text("wait"),
+		shrunk: text("shrunk")
+	},
+	(t) => [uniqueIndex("networks__run_key").on(t.driver, t.part)]
+);
+
+/** Whom a driver's stored answers come from, and somebody else who answered. */
+export const sources = table(
+	"networks__source",
+	{
+		id: text("id").primaryKey(),
+		driver: text("driver").notNull(),
+		kind: text("kind").notNull(),
+		source: text("source"),
+		other: text("other"),
+		since: text("since")
+	},
+	(t) => [uniqueIndex("networks__source_key").on(t.driver)]
+);

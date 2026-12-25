@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-23T23:47:18-08:00 (1798098438)
+ *	@Last modified time: 2026-12-25T13:52:01-08:00 (1798235521)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -34,15 +34,12 @@
  * settings-pages UI until it switches to reading from the slothlet leaves.
  */
 
+/** How long to wait after an answer, in seconds. */
+const pause = (seconds) => ({ type: "number", default: seconds, min: 10, max: 3600, access: "readable" });
+
 export const settings = {
-	// Example — replace with your own settings.
-	//
-	// theme: {
-	// 	type: "enum",
-	// 	values: ["light", "dark", "auto"],
-	// 	default: "auto",
-	// 	label:       { i18nKey: "networks.settings.theme.label" },
-	// 	description: { i18nKey: "networks.settings.theme.description" },
-	// 	category: "appearance"
-	// }
+	"pause.lan.devices": pause(60),
+	"pause.lan.other": pause(600),
+	"pause.overlay.devices": pause(300),
+	"pause.overlay.other": pause(600)
 };
