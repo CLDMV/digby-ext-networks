@@ -498,4 +498,63 @@ describe("an answer that is slow, unreadable or out of date", () => {
 		expect(calls()).toBe(count + 1);
 		expect((await devices(t)).devices).toHaveLength(3);
 	});
+
+	/** Hold the job's look while it reads the driver's waits, do `meanwhile`, then let it go on. */
+	async function duringLook(meanwhile) {
+		const held = gate();
+		let reading = false;
+		const later = (query) => ({
+			where: (term) => later(query.where(term)),
+			all: async () => {
+				const rows = await query.all();
+				reading = true;
+				await held.held;
+				return rows;
+			}
+		});
+		const off = t.fault("host.storage.db", {
+			times: 1,
+			when: (_, { caller }) => caller === "@cldmv/digby-ext-networks",
+			answer: (db) => ({ select: () => ({ from: (from) => later(db.select().from(from)) }) })
+		});
+		try {
+			const looking = t.scheduler.run("networks.read.acme");
+			await until(() => reading);
+			await meanwhile();
+			held.open();
+			await looking;
+		} finally {
+			held.open();
+			off();
+		}
+	}
+	const join = () => t.api.networks.driver.acme.join(descriptor("acme", { writes: false }));
+
+	it("row 49: a registration during a look is applied by the next one", { timeout: 120_000 }, async () => {
+		await start();
+		acme.parts = Object.fromEntries(ALL.map((part) => [part, failed("not-configured")]));
+		await round(t);
+		acme.parts = {};
+		const count = calls();
+		await duringLook(join);
+		await round(t, "acme", 0);
+		expect(calls()).toBe(count + 1);
+	});
+
+	it("row 50: a look that is out of date asks nothing and stores nothing", { timeout: 120_000 }, async () => {
+		await start();
+		await round(t);
+		for (const event of [join, () => t.api.networks.driver.acme.changed("acme")]) {
+			pass(11 * MIN);
+			const facts = () => [sightings(t, "devices"), table(t, "networks__run").map(({ part, tried, state, reason }) => ({ part, tried, state, reason }))];
+			const before = facts();
+			const count = acme.calls.capabilities;
+			await duringLook(event);
+			expect(acme.calls.capabilities).toBe(count);
+			expect(facts()).toEqual(before);
+			await round(t, "acme", 0);
+			expect(acme.calls.report.at(-1)).toEqual(ALL);
+			expect(acme.calls.capabilities).toBe(count + 1);
+		}
+	});
 });

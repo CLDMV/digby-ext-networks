@@ -54,3 +54,43 @@ export function lengthOf(reason, tries, retry = null) {
 	if (reason === "rate-limited" && retry) return retry.after * 1000;
 	return DECIDED[String(reason)].lengths[Math.min(tries, 5) - 1];
 }
+
+/** The simple model: who is held (the driver, or a part) until when, and nothing else. */
+export function model() {
+	const held = new Map(); // "driver" or a part → { end, reason, tries }
+	const over = { end: 0, reason: null, tries: 0 };
+	const of = (who) => held.get(who) ?? over;
+	const strong = (hold) => hold.reason === "certificate-changed";
+	/** The driver's, unless the part's lasts longer. */
+	const holding = (part) => {
+		const [a, b] = [of("driver"), of(part)];
+		return b.end > a.end || (b.end === a.end && strong(b)) ? b : a;
+	};
+	return {
+		due: (now) => PARTS.filter((part) => holding(part).end <= now),
+		holding,
+		/** Every wait there is, over or not. */
+		waits: () => Object.fromEntries(held),
+		event(name) {
+			for (const [who, hold] of held) {
+				if (!DECIDED[String(hold.reason)].ends.includes(name)) continue;
+				if (name === "read") held.set(who, { ...hold, end: 0 });
+				else held.delete(who);
+			}
+		},
+		answer(now, asked, outcomes) {
+			const whole = [];
+			const tries = of("driver").tries + 1;
+			for (const part of asked) {
+				const { state, reason, retry, unasked } = outcomes[part];
+				if (state !== "failed") held.set(part, { end: now + (part === "devices" ? MIN : 10 * MIN), reason: null, tries: 0 });
+				else if (DECIDED[String(reason)].whose === "driver" && !unasked) whole.push({ end: now + lengthOf(reason, tries, retry), reason, tries });
+				else held.set(part, { end: now + lengthOf(reason, of(part).tries + 1, retry), reason, tries: of(part).tries + 1 });
+			}
+			const longest = Math.max(...whole.map((hold) => hold.end));
+			const last = whole.filter((hold) => hold.end === longest);
+			if (last.length) held.set("driver", last.find(strong) ?? last[0]);
+			else held.delete("driver");
+		}
+	};
+}

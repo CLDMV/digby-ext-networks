@@ -23,7 +23,7 @@ import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { after, due, ended, refused, told } from "../src/lib/wait.mjs";
 import { HOUR, MIN, T0, drawing } from "./helpers/reports.mjs";
-import { DECIDED, EVENTS, PARTS, lengthOf } from "./helpers/waits.mjs";
+import { DECIDED, EVENTS, PARTS, model } from "./helpers/waits.mjs";
 
 const SEED = 20261226;
 const RUNS = 500;
@@ -51,44 +51,6 @@ function makeRun(random) {
 		meanwhile: random() < 0.15 ? pick(EVENTS) : null,
 		outcomes: answer()
 	}));
-}
-
-/** The simple model: who is held (the driver, or a part) until when, and nothing else. */
-function model() {
-	const held = new Map(); // "driver" or a part → { end, reason, tries }
-	const over = { end: 0, reason: null, tries: 0 };
-	const of = (who) => held.get(who) ?? over;
-	const strong = (hold) => hold.reason === "certificate-changed";
-	/** The driver's, unless the part's lasts longer. */
-	const holding = (part) => {
-		const [a, b] = [of("driver"), of(part)];
-		return b.end > a.end || (b.end === a.end && strong(b)) ? b : a;
-	};
-	return {
-		due: (now) => PARTS.filter((part) => holding(part).end <= now),
-		holding,
-		event(name) {
-			for (const [who, hold] of held) {
-				if (!DECIDED[String(hold.reason)].ends.includes(name)) continue;
-				if (name === "read") held.set(who, { ...hold, end: 0 });
-				else held.delete(who);
-			}
-		},
-		answer(now, asked, outcomes) {
-			const whole = [];
-			const tries = of("driver").tries + 1;
-			for (const part of asked) {
-				const { state, reason, retry, unasked } = outcomes[part];
-				if (state !== "failed") held.set(part, { end: now + (part === "devices" ? MIN : 10 * MIN), reason: null, tries: 0 });
-				else if (DECIDED[String(reason)].whose === "driver" && !unasked) whole.push({ end: now + lengthOf(reason, tries, retry), reason, tries });
-				else held.set(part, { end: now + lengthOf(reason, of(part).tries + 1, retry), reason, tries: of(part).tries + 1 });
-			}
-			const longest = Math.max(...whole.map((hold) => hold.end));
-			const last = whole.filter((hold) => hold.end === longest);
-			if (last.length) held.set("driver", last.find(strong) ?? last[0]);
-			else held.delete("driver");
-		}
-	};
 }
 
 const REAL = { after, due, ended, refused, told };

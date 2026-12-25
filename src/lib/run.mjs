@@ -15,8 +15,12 @@
 
 /*
  * ONE ROUND FOR ONE DRIVER (CLDMV/digby#19): ask, settle, store, announce. Waits are only ever in the store: an event is
- * applied to them there (`happened`), and each look reads them there. In memory is what a restart brings again or may
- * forget: that a driver has registered, and which round is the one being waited for.
+ * applied to them there, and each look reads them there. In memory is what a restart brings again or may forget.
+ *
+ * THE NUMBER: each registration, removal and `driver.changed` gives the driver a new one. A look and its round belong to
+ * the number they began with, and end without asking or storing anything once it is over. The registration is applied to
+ * the waits by the first look of its number, which then notes that number. (After `driver.changed` that ends nothing
+ * more: it has ended every wait itself.)
  *
  * Both calls to the driver are made outside the job's action, so they don't count against its deadline, and everything
  * is stored in one action of its own.
@@ -35,12 +39,12 @@ import { after, due, ended, refused } from "./wait.mjs";
 /** How often a driver's job looks whether something is due, in milliseconds. */
 const LOOK = 5_000;
 
-const _memo = new Map(); // driver id → { running, registered, capabilities }
+const _memo = new Map(); // driver id → { number, applied, reads, capabilities }
 const _jobs = new Map(); // driver id → the job's handle
 let _host = null; // what `begin` captured
 
 function memo(id) {
-	if (!_memo.has(id)) _memo.set(id, { running: null, registered: false, capabilities: null });
+	if (!_memo.has(id)) _memo.set(id, { number: 0, applied: 0, reads: 0, capabilities: null });
 	return _memo.get(id);
 }
 
@@ -49,22 +53,13 @@ async function waits(driver) {
 	return { source: await readSource(driver), rows: await readRuns({ driver }) };
 }
 
-/** The round that is running for this driver no longer counts: its answer is out of date. */
-function forget(id) {
-	memo(id).running = null;
+/** What has begun for this driver no longer counts: it belongs to a number that is over. */
+function outdate(id) {
+	memo(id).number++;
 }
 
-/**
- * An event: what it ends of the driver's waits is stored at once. A running round was asked before it. After "Read now"
- * its answer still counts, but not its waits; after the others it is dropped.
- * @param {"registered"|"read"|"changed"} event
- * @param {string} id — the driver
- * @returns {Promise<{ source: object|null, rows: object[] }>} the waits as they are now
- */
-export async function happened(event, id) {
-	const { running } = memo(id);
-	if (event !== "read") forget(id);
-	else if (running) running.read = true;
+/** Store what an event ends of the driver's waits, and answer the waits as they are now. */
+function store(event, id) {
 	return self.host.actions.run("networks.event", async () => {
 		const before = await waits(id);
 		const now = ended(event, before);
@@ -72,6 +67,19 @@ export async function happened(event, id) {
 		for (const [i, row] of now.rows.entries()) if (row.wait !== before.rows[i].wait) await writeRun(row);
 		return now;
 	});
+}
+
+/**
+ * "Read now" or `driver.changed`: what it ends is stored at once. A round that has begun was asked before it: after
+ * "Read now" its answer still counts, but not its waits; after `driver.changed` it is out of date.
+ * @param {"read"|"changed"} event
+ * @param {string} id — the driver
+ * @returns {Promise<{ source: object|null, rows: object[] }>} the waits as they are now
+ */
+export function happened(event, id) {
+	if (event === "read") memo(id).reads++;
+	else outdate(id);
+	return store(event, id);
 }
 
 /**
@@ -89,12 +97,10 @@ export function lastCapabilities(id) {
 
 /** A registration or removal of a driver: one job for each that is there, whatever came before. */
 function follow(id, there) {
-	forget(id);
+	outdate(id);
 	_jobs.get(id)?.cancel();
 	_jobs.delete(id);
 	if (!there) return;
-	// Stored by the job's first look: a registration can't wait for the store.
-	memo(id).registered = true;
 	const { every, round: tick } = _host;
 	_jobs.set(
 		id,
@@ -114,7 +120,10 @@ export function begin(host) {
 }
 
 export function end() {
-	for (const job of _jobs.values()) job.cancel();
+	for (const [id, job] of _jobs) {
+		outdate(id);
+		job.cancel();
+	}
 	_jobs.clear();
 	_memo.clear();
 	_host = null;
@@ -203,17 +212,18 @@ export async function round(id) {
 	const entry = get(id);
 	if (!entry) return;
 	const m = memo(id);
-	const held = m.registered ? await happened("registered", id) : await waits(id);
-	m.registered = false;
+	const { number, reads } = m;
+	const current = () => m.number === number;
+	const held = m.applied === number ? await waits(id) : await store("registered", id);
+	if (!current()) return;
+	m.applied = number;
 	const parts = due({ ...held, now: Date.now() });
 	if (!parts.length) return;
-	const running = { read: false };
-	m.running = running;
 	const heard = await self.host.actions.outside(() => listen(entry, parts));
 	// Nothing outside the action changes before it has committed: a conflict runs it again from the start.
-	const stored = await self.host.actions.run("networks.settle", () => m.running === running && keep(entry, parts, heard));
+	const stored = await self.host.actions.run("networks.settle", () => current() && keep(entry, parts, heard));
 	if (!stored) return;
 	m.capabilities = heard.capabilities ?? m.capabilities;
-	// "Read now" while it ran: it ends the waits this answer has just set too.
-	if (running.read) await happened("read", id);
+	// "Read now" since it began: it ends the waits this answer has just set too.
+	if (m.reads !== reads) await store("read", id);
 }
