@@ -22,13 +22,14 @@
  */
 
 import { self } from "@cldmv/rummage/runtime";
+import { settings } from "../../sql/settings.mjs";
 import { capabilities, readable } from "./contract.mjs";
 import { ask, get, list, watch } from "./drivers.mjs";
 import { writeNetworks } from "./records.mjs";
 import { readReport } from "./report.mjs";
 import { settle, trusted, whose } from "./settle.mjs";
-import { readRuns, readSightings, readSource, writeRun, writeSightings, writeSource } from "./store.mjs";
-import { after, due, soonest } from "./wait.mjs";
+import { clearWaits, readRuns, readSightings, readSource, writeRun, writeSightings, writeSource } from "./store.mjs";
+import { after, blocked, due, soonest } from "./wait.mjs";
 
 /** How often a driver's job looks whether something is due, in milliseconds. */
 const LOOK = 5_000;
@@ -48,6 +49,18 @@ function memo(id) {
 export function wish(id, note) {
 	const m = memo(id);
 	if (!m.note || NOTES[note] > NOTES[m.note]) m.note = note;
+}
+
+/**
+ * "Read now": end the waits and read at the job's next look. A changed certificate isn't something reading again ends.
+ * @returns {Promise<string|null>} why it won't be read, or null when it will
+ */
+export async function readNow(id) {
+	const reason = blocked(await readRuns({ driver: id }));
+	if (reason) return reason;
+	await clearWaits(id);
+	wish(id, "now");
+	return null;
 }
 
 /** The round that is running for this driver no longer counts: its answer is out of date. */
@@ -93,7 +106,8 @@ export function end() {
 }
 
 async function pauses() {
-	const read = (kind, what) => _host.setting(`pause.${kind}.${what}`);
+	// A setting nobody has changed reads as null, not as its default.
+	const read = async (kind, what) => (await _host.setting(`pause.${kind}.${what}`)) ?? settings[`pause.${kind}.${what}`].default;
 	return {
 		lan: { devices: await read("lan", "devices"), other: await read("lan", "other") },
 		overlay: { devices: await read("overlay", "devices"), other: await read("overlay", "other") }
@@ -191,7 +205,13 @@ export async function round(id) {
 	m.marker = marker;
 	const heard = await self.host.actions.outside(() => listen(entry, parts));
 	// Nothing outside the action changes before it has committed: a conflict runs it again from the start.
-	const stored = await self.host.actions.run("networks.settle", () => (m.marker === marker ? keep(entry, parts, heard) : null));
+	const stored = await self.host.actions
+		.run("networks.settle", () => (m.marker === marker ? keep(entry, parts, heard) : null))
+		.catch((err) => {
+			// Nothing was stored, so what was wanted of this round is wanted still.
+			if (note) wish(id, note);
+			throw err;
+		});
 	if (!stored) return;
 	m.capabilities = heard.capabilities ?? m.capabilities;
 	m.next = soonest(stored);

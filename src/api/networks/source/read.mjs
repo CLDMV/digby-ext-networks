@@ -21,9 +21,7 @@
 import { self } from "@cldmv/rummage/runtime";
 import { change } from "../../../lib/access.mjs";
 import { get } from "../../../lib/drivers.mjs";
-import { wish } from "../../../lib/run.mjs";
-import { clearWaits, readRuns } from "../../../lib/store.mjs";
-import { blocked } from "../../../lib/wait.mjs";
+import { readNow } from "../../../lib/run.mjs";
 
 /**
  * @param {{ driver: string }} args
@@ -34,9 +32,5 @@ export async function read(args) {
 	await change("self.networks.source.read");
 	const driver = args?.driver;
 	if (!get(driver)) throw self.host.errors.answer("invalid-request", "self.networks.source.read: no such driver", { field: "driver" });
-	const reason = blocked(await readRuns({ driver }));
-	if (reason) return { reason };
-	await clearWaits(driver);
-	wish(driver, "now");
-	return { reason: null };
+	return { reason: await readNow(driver) };
 }

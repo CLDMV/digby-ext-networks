@@ -20,9 +20,8 @@
 
 import { self } from "@cldmv/rummage/runtime";
 import { change } from "../../../lib/access.mjs";
-import { wish } from "../../../lib/run.mjs";
-import { clearWaits, readRuns, readSource, writeSource } from "../../../lib/store.mjs";
-import { blocked } from "../../../lib/wait.mjs";
+import { readNow } from "../../../lib/run.mjs";
+import { readSource, writeSource } from "../../../lib/store.mjs";
 
 /**
  * @param {{ driver: string, other: string }} args
@@ -34,6 +33,5 @@ export async function accept(args) {
 	const source = typeof driver === "string" ? await readSource(driver) : null;
 	if (!source?.other || source.other !== other) throw self.host.errors.answer("invalid-field", "self.networks.source.accept: that source isn't the one waiting any more", { field: "other" });
 	await writeSource({ ...source, source: other, other: null, since: new Date().toISOString() });
-	if (!blocked(await readRuns({ driver }))) await clearWaits(driver);
-	wish(driver, "now");
+	await readNow(driver);
 }

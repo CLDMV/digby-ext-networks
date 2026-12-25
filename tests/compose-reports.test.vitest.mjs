@@ -216,6 +216,18 @@ describe("what of an answer is stored", () => {
 		await round(t);
 		expect(records(t)[0].name).toBe("Renamed");
 		expect(sightings(t, "devices")).toHaveLength(4);
+
+		// A registration that ends a wait isn't lost when that round can't be stored.
+		acme.parts = Object.fromEntries(ALL.map((part) => [part, failed("not-configured")]));
+		await round(t);
+		const count = calls();
+		const broken = t.fault("host.state.changed", { reject: "no store" });
+		acme.parts = {};
+		await t.api.networks.driver.acme.join(descriptor("acme", { writes: false }));
+		await round(t, "acme", 0);
+		broken();
+		await round(t, "acme", 0);
+		expect(calls()).toBe(count + 2);
 	});
 
 	it("row 18: a sighting that changes 100 times leaves no history", { timeout: 300_000 }, async () => {

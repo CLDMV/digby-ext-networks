@@ -54,25 +54,22 @@ export function blocked(rows) {
 	return rows.some((row) => row.reason === "certificate-changed" && row.wait === NEVER) ? "certificate-changed" : null;
 }
 
-/** Whether what happened in memory ends the waits: the driver changed, somebody said "Read now", or it registered. */
-function lifts(note, rows) {
-	if (note === "changed") return true;
-	if (note === "now") return blocked(rows) === null;
-	if (note === "registered") return rows.some((row) => row.wait === NEVER && (row.reason === "driver-off" || row.reason === "not-configured"));
-	return false;
+/** Whether this wait is over: none, or its time has come. A registration also ends one that only the driver ends. */
+function over(row, note, now) {
+	if (!row?.wait) return true;
+	if (row.wait !== NEVER) return Date.parse(row.wait) <= now;
+	return note === "registered" && (row.reason === "driver-off" || row.reason === "not-configured");
 }
 
 /**
- * The parts to ask a driver for now.
+ * The parts to ask a driver for now. A changed driver ends every wait, and so does "Read now" unless the certificate
+ * changed.
  * @param {{ rows: object[], note?: "registered"|"now"|"changed"|null, now: number }} given
  * @returns {string[]}
  */
 export function due({ rows, note = null, now }) {
-	if (note && lifts(note, rows)) return [...PARTS];
-	return PARTS.filter((part) => {
-		const wait = rowOf(rows, part)?.wait;
-		return !wait || Date.parse(wait) <= now;
-	});
+	if (note === "changed" || (note === "now" && blocked(rows) === null)) return [...PARTS];
+	return PARTS.filter((part) => over(rowOf(rows, part), note, now));
 }
 
 /**
@@ -111,7 +108,9 @@ function usual(pauses, kind, part) {
  * @returns {Record<string, { tries: number, wait: string }>} per part whose row changes
  */
 export function after({ rows, outcomes, kind, pauses, now }) {
-	const failures = rows.filter((row) => row.state === "failed" && backingOff(row.reason)).map((row) => row.tries);
+	// Only the parts asked this round count the failures in a row: one the driver can't be asked for waits by itself.
+	const asked = (row) => Object.hasOwn(outcomes, row.part) && !outcomes[row.part].unasked;
+	const failures = rows.filter((row) => asked(row) && row.state === "failed" && backingOff(row.reason)).map((row) => row.tries);
 	const driverTries = Math.max(0, ...failures) + 1;
 	const plan = {};
 	let longest = null;

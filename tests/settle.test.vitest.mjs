@@ -58,6 +58,15 @@ describe("settle", () => {
 			expect(w.gone()).toEqual(ids(prefix, 6, 12));
 			expect(w.state.run.shrunk).toBe(null);
 		}
+		// New ids that come with the shrink don't make it look smaller, however often it is heard.
+		const swapped = world();
+		const fresh = many((n) => device(n + 20), 10);
+		swapped.answer(complete(many(device, 10)), T0);
+		swapped.answer(complete(fresh), T0 + MIN);
+		for (const minute of [1, 2, 30]) swapped.answer(complete(fresh), T0 + minute * MIN);
+		expect(swapped.gone()).toEqual([]);
+		swapped.answer(complete(fresh), T0 + 62 * MIN);
+		expect(swapped.gone()).toEqual(ids("d", 1, 10));
 	});
 
 	it("row 4: rows that are back in between start the hour anew", () => {

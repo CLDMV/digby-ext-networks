@@ -120,8 +120,9 @@ export function settle({ name, part, have, run, now, trust }) {
 
 	// THE SUDDEN SHRINK: more than half of at least five would go at once. Taken as partial until it has held an hour.
 	const missing = absent.filter((sighting) => !taken.has(sighting.id));
-	const present = have.filter((sighting) => !sighting.gone);
-	const going = missing.filter((sighting) => !sighting.gone);
+	// Rows that came with the shrink, or since it began, don't make it look smaller.
+	const present = have.filter((sighting) => !sighting.gone && sighting.first < (before.shrunk ?? at));
+	const going = present.filter((sighting) => missing.includes(sighting));
 	const short = present.length >= 5 && going.length * 2 > present.length;
 	let shrunk = short ? before.shrunk : null;
 	let believed = complete;

@@ -74,12 +74,13 @@ function model(answers) {
 		if (from !== null && source !== null && from !== source) continue;
 		source ??= from;
 		if (part.state === "failed") continue;
-		const present = [...known].filter(([, item]) => !item.gone).map(([id]) => id);
+		// Rows that came since the shrink began are no part of it.
+		const present = [...known].filter(([, item]) => !item.gone && item.first < (shrunk ?? now)).map(([id]) => id);
 		const there = new Set([...part.rows.map((row) => row.id), ...part.unsure]);
 		const going = present.filter((id) => !there.has(id));
 		const short = present.length >= 5 && going.length * 2 > present.length;
 		if (!short) shrunk = null;
-		for (const { id } of part.rows) known.set(id, { gone: false, millis: 0 });
+		for (const { id } of part.rows) known.set(id, { gone: false, millis: 0, first: known.get(id)?.first ?? now });
 		if (part.state !== "complete") continue;
 		if (short) {
 			if (shrunk === null || now - shrunk < HOUR) {
