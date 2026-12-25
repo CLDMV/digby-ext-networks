@@ -29,7 +29,17 @@ that entered through the composed api — capture what a stored closure needs du
 
 `networks` asks each driver by itself and keeps what it answered. A router or other `lan` driver is asked for its devices every minute and for its networks and DNS every 10 minutes; an `overlay` driver every 5 minutes for devices and every 10 for the rest. These pauses are settings, from 10 seconds to one hour. A part the driver says it can't read isn't asked for, and what is already stored of it stays.
 
-After a failure the next try depends on the reason (see the table of reason codes). Some reasons hold the whole driver, so that one refused key isn't tried again by the other parts. Such a wait is the driver's and leaves each part's own wait as it is: a part is asked when both are over. A part that answers ends the driver's wait. The wait is kept across a restart. A reading is given up after two minutes and tried again, and an answer that comes after that is thrown away.
+After a failure the next try depends on the reason (see the table of reason codes). Some reasons hold the whole driver, so that one refused key isn't tried again by the other parts. Such a wait is the driver's, and each part also has its own; a part is asked when both are over, and what the page shows is the longer one. An answer ends the driver's wait. Waits are kept across a restart. A reading is given up after two minutes and tried again, and an answer that comes after that is thrown away.
+
+A wait ends when its time is over, or before that:
+
+| what happens | which waits it ends | a reading that is running |
+|---|---|---|
+| **Read now**, or a source is taken over | all, except after a changed certificate | counts, and the driver is read once more |
+| the driver says it has changed | all | is thrown away |
+| the driver registers (after a start, or when it is switched on) | those after `not-configured` and `driver-off` | is thrown away |
+
+Changing a pause in the settings counts from the next answer on. While a driver is switched off nothing is asked and its waits stay; the page then says `driver-off`.
 
 **Why nothing disappears when the router is silent.** Only a complete answer can make a device or network count as gone. A failed reading changes nothing but the age, and a partial one only adds and updates. A device's missing time grows with each complete answer without it, by at most one hour, so a source that was silent for a week adds hardly anything. When more than half of at least five rows would go at once, the answer is taken as partial until a complete answer at least an hour later still says so.
 
@@ -37,7 +47,7 @@ A value the source didn't give never replaces a known one: whether a device is a
 
 **Another console.** When a driver's source suddenly is a different one (a replaced or reset console, a wrong address), nothing of its answers is stored and nothing goes. A person can take the new one over; its next complete answer then counts at once.
 
-**Read now** ends the waits and reads the driver within a few seconds. It doesn't end the wait after a changed certificate: that takes a change in the driver.
+**Read now** reads the driver within a few seconds. After a changed certificate it can't, and says so: that takes a change in the driver. When only some parts wait for that, the others are read.
 
 A driver calls `self.networks.driver.changed({ id })` when its key, its address or its accepted certificate has changed. Only the package that registered the id may.
 
@@ -176,9 +186,9 @@ Only these are kept; anything else becomes `unknown`. A driver never puts its ow
 | `offline-needs-login` | offline devices are only visible with a login | tries that part once an hour |
 | `switched-off` | it is switched off | tries that part once an hour |
 | `version-too-old` | the system's version is too old | tries that part once an hour |
-| `not-configured` | the driver isn't set up yet | waits until the driver registers or says it has changed |
+| `not-configured` | the driver isn't set up yet | waits until the driver registers or says it has changed, or **Read now** |
 | `driver-error` | the driver threw or didn't answer in time (set by `networks`) | tries again after 1, 2, 5, then every 15 minutes |
-| `driver-off` | the driver isn't there (set by `networks`) | waits until the driver registers or says it has changed |
+| `driver-off` | the driver isn't there (set by `networks`) | waits until the driver registers or says it has changed, or **Read now** |
 
 ### Running the suite
 

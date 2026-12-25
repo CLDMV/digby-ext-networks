@@ -20,7 +20,7 @@
 
 import { self } from "@cldmv/rummage/runtime";
 import { get } from "../../../lib/drivers.mjs";
-import { forget, lift, wish } from "../../../lib/run.mjs";
+import { happened } from "../../../lib/run.mjs";
 
 /**
  * @param {{ id: string }} args
@@ -31,7 +31,5 @@ export async function changed(args) {
 	const id = args?.id;
 	const entry = get(id);
 	if (!owner || entry?.owner !== owner) throw self.host.errors.answer("PERMISSION_DENIED", "self.networks.driver.changed: a driver says this only about an id it has registered");
-	forget(id);
-	wish(id, "changed");
-	await lift("changed", id);
+	await happened("changed", id);
 }

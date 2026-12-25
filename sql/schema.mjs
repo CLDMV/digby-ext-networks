@@ -35,7 +35,7 @@
  * not a change anybody made, so nothing here has a history. `src/lib/store.mjs` is the only reader and writer.
  */
 
-import { table, integer, text, uniqueIndex } from "@cldmv/rummage/storage";
+import { table, text, uniqueIndex } from "@cldmv/rummage/storage";
 
 /** The last known row of each thing a driver reported: per driver, part and the driver's own id. */
 export const sightings = table(
@@ -65,8 +65,8 @@ export const runs = table(
 		complete: text("complete"),
 		state: text("state"),
 		reason: text("reason"),
-		tries: integer("tries").notNull(),
-		wait: text("wait"),
+		// Its own wait: { until, reason, tries } (src/lib/wait.mjs). `reason` above is how its last try went.
+		wait: text("wait", { mode: "json" }),
 		shrunk: text("shrunk")
 	},
 	(t) => [uniqueIndex("networks__run_key").on(t.driver, t.part)]
@@ -82,10 +82,8 @@ export const sources = table(
 		source: text("source"),
 		other: text("other"),
 		since: text("since"),
-		// The wait that holds the whole driver (src/lib/wait.mjs).
-		reason: text("reason"),
-		tries: integer("tries").notNull(),
-		wait: text("wait")
+		// The wait that holds the whole driver: { until, reason, tries } (src/lib/wait.mjs).
+		wait: text("wait", { mode: "json" })
 	},
 	(t) => [uniqueIndex("networks__source_key").on(t.driver)]
 );

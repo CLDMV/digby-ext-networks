@@ -14,8 +14,9 @@
  */
 
 /*
- * ONE ROUND FOR ONE DRIVER (CLDMV/digby#19): ask, settle, store, announce. It holds in memory what a restart may forget:
- * whether somebody wants the driver read now, when to look again, and which round is the one being waited for.
+ * ONE ROUND FOR ONE DRIVER (CLDMV/digby#19): ask, settle, store, announce. Waits are only ever in the store: an event is
+ * applied to them there (`happened`), and each look reads them there. In memory is what a restart brings again or may
+ * forget: that a driver has registered, and which round is the one being waited for.
  *
  * Both calls to the driver are made outside the job's action, so they don't count against its deadline, and everything
  * is stored in one action of its own.
@@ -29,26 +30,18 @@ import { writeNetworks } from "./records.mjs";
 import { readReport } from "./report.mjs";
 import { settle, trusted, whose } from "./settle.mjs";
 import { readRuns, readSightings, readSource, writeRun, writeSightings, writeSource } from "./store.mjs";
-import { after, blocked, due, ended, soonest } from "./wait.mjs";
+import { after, due, ended, refused } from "./wait.mjs";
 
 /** How often a driver's job looks whether something is due, in milliseconds. */
 const LOOK = 5_000;
-/** A note is an event of src/lib/wait.mjs; of two, the one that ends more waits stays. */
-const NOTES = Object.freeze({ registered: 1, read: 2, changed: 3 });
 
-const _memo = new Map(); // driver id → { marker, note, next, capabilities }
+const _memo = new Map(); // driver id → { running, registered, capabilities }
 const _jobs = new Map(); // driver id → the job's handle
 let _host = null; // what `begin` captured
 
 function memo(id) {
-	if (!_memo.has(id)) _memo.set(id, { marker: null, note: null, next: 0, capabilities: null });
+	if (!_memo.has(id)) _memo.set(id, { running: null, registered: false, capabilities: null });
 	return _memo.get(id);
-}
-
-/** Read this driver at its job's next look. Taken away when a round starts, so a running round can't cancel it. */
-export function wish(id, note) {
-	const m = memo(id);
-	if (!m.note || NOTES[note] > NOTES[m.note]) m.note = note;
 }
 
 /** The stored source row and run rows of a driver. */
@@ -56,29 +49,37 @@ async function waits(driver) {
 	return { source: await readSource(driver), rows: await readRuns({ driver }) };
 }
 
-/** Store what an event ends of a driver's waits. */
-export async function lift(event, driver) {
-	const before = await waits(driver);
-	const next = ended(event, before);
-	if (next.source !== before.source) await writeSource(next.source);
-	for (const [i, row] of next.rows.entries()) if (row !== before.rows[i]) await writeRun(row);
+/** The round that is running for this driver no longer counts: its answer is out of date. */
+function forget(id) {
+	memo(id).running = null;
 }
 
 /**
- * "Read now": end the waits and read at the job's next look. A changed certificate isn't something reading again ends.
- * @returns {Promise<string|null>} why it won't be read, or null when it will
+ * An event: what it ends of the driver's waits is stored at once. A running round was asked before it. After "Read now"
+ * its answer still counts, but not its waits; after the others it is dropped.
+ * @param {"registered"|"read"|"changed"} event
+ * @param {string} id — the driver
+ * @returns {Promise<{ source: object|null, rows: object[] }>} the waits as they are now
  */
-export async function readNow(id) {
-	const reason = blocked(await readSource(id));
-	if (reason) return reason;
-	await lift("read", id);
-	wish(id, "read");
-	return null;
+export async function happened(event, id) {
+	const { running } = memo(id);
+	if (event !== "read") forget(id);
+	else if (running) running.read = true;
+	return self.host.actions.run("networks.event", async () => {
+		const before = await waits(id);
+		const now = ended(event, before);
+		if (now.source?.wait !== before.source?.wait) await writeSource(now.source);
+		for (const [i, row] of now.rows.entries()) if (row.wait !== before.rows[i].wait) await writeRun(row);
+		return now;
+	});
 }
 
-/** The round that is running for this driver no longer counts: its answer is out of date. */
-export function forget(id) {
-	memo(id).marker = null;
+/**
+ * "Read now": the job's next look reads what this could end the wait of.
+ * @returns {Promise<string|null>} why nothing will be read, or null when something will
+ */
+export async function readNow(id) {
+	return refused({ ...(await happened("read", id)), now: Date.now() });
 }
 
 /** What the driver said it can read at its last round, or null. */
@@ -92,7 +93,8 @@ function follow(id, there) {
 	_jobs.get(id)?.cancel();
 	_jobs.delete(id);
 	if (!there) return;
-	wish(id, "registered");
+	// Stored by the job's first look: a registration can't wait for the store.
+	memo(id).registered = true;
 	const { every, round: tick } = _host;
 	_jobs.set(
 		id,
@@ -151,54 +153,46 @@ function outcomesOf(parts, heard) {
 }
 
 /** Store one round's answer. Runs inside one action, and reads what it compares with inside it. */
-async function keep(entry, parts, heard, note) {
+async function keep(entry, parts, heard) {
 	const driver = entry.id;
 	const now = Date.now();
 	const at = new Date(now).toISOString();
-	const before = await waits(driver);
-	// What the event this round heard of ended is stored with the round, whatever the answer says.
-	const held = note ? ended(note, before) : before;
-	const stored = held.source ?? { driver, kind: entry.kind, source: null, other: null, since: null, reason: null, tries: 0, wait: null };
+	const held = await waits(driver);
+	const stored = held.source ?? { driver, kind: entry.kind, source: null, other: null, since: null, wait: null };
 	const outcomes = outcomesOf(parts, heard);
-	const plan = after({ source: stored, rows: held.rows, outcomes, kind: entry.kind, pauses: await pauses(), now });
+	const next = after({ source: stored, rows: held.rows, outcomes, kind: entry.kind, pauses: await pauses(), now });
 
 	const reported = heard.report?.source.id ?? null;
 	const who = whose({ stored, id: reported });
-	const source = { ...stored, kind: entry.kind, ...plan.driver };
+	const source = { ...stored, kind: entry.kind, wait: next.driver };
 	if (who === "first") source.source = reported;
 	if (who === "first" || who === "same") source.other = null;
 	if (who === "other") source.other = reported;
 	const written = await writeSource(source);
 
-	const rowFor = (part) => held.rows.find((row) => row.part === part) ?? { driver, part, tried: null, complete: null, state: null, reason: null, tries: 0, wait: null, shrunk: null };
-	const next = {};
 	const changed = [];
 	let networks = null;
 	for (const part of parts) {
-		const run = rowFor(part);
+		const run = held.rows.find((row) => row.part === part) ?? { driver, part, tried: null, complete: null, state: null, reason: null, wait: null, shrunk: null };
 		const outcome = outcomes[part];
-		// Somebody else answered: nothing of it is stored and nothing goes.
-		if (who === "other") {
-			next[part] = outcome.state === "failed" ? { ...run, tried: at, state: "failed", reason: outcome.reason } : { ...run, tried: at };
-			continue;
+		let row = { ...run, tried: at, state: outcome.state, reason: outcome.reason };
+		// Somebody else answered: how the try went is told, but nothing of it is stored and nothing goes.
+		if (who !== "other") {
+			const have = await readSightings({ driver, part });
+			const result = settle({ name: part, part: outcome, have, run, now, trust: trusted(stored, run) });
+			await writeSightings(driver, part, result);
+			if (part === "networks") networks = { rows: outcome.rows, renamed: result.renamed };
+			row = result.run;
+			changed.push(...result.ids);
 		}
-		const have = await readSightings({ driver, part });
-		const result = settle({ name: part, part: outcome, have, run, now, trust: trusted(stored, run) });
-		await writeSightings(driver, part, result);
-		if (part === "networks") networks = { rows: outcome.rows, renamed: result.renamed };
-		next[part] = result.run;
-		changed.push(...result.ids);
+		await writeRun({ ...row, wait: next.parts[part] ?? run.wait });
 	}
 	if (networks) await writeNetworks(driver, networks.rows, networks.renamed);
-	for (const [part, own] of Object.entries(plan.parts)) next[part] = { ...next[part], ...own };
-	// Rows the event ended and this round didn't ask for.
-	for (const [i, row] of held.rows.entries()) if (row !== before.rows[i]) next[row.part] ??= row;
-	for (const row of Object.values(next)) await writeRun(row);
 
 	// Announced once this action has committed, and not at all when it rolls back.
 	if (changed.length) await self.host.state.changed("network-sighting", { ids: changed });
 	await self.host.state.changed("network-source", { ids: [written.id] });
-	return { source: written, rows: Object.values({ ...Object.fromEntries(held.rows.map((row) => [row.part, row])), ...next }) };
+	return true;
 }
 
 /**
@@ -207,30 +201,19 @@ async function keep(entry, parts, heard, note) {
  */
 export async function round(id) {
 	const entry = get(id);
+	if (!entry) return;
 	const m = memo(id);
-	if (!entry || (!m.note && Date.now() < m.next)) return;
-	const note = m.note;
-	m.note = null;
-	// Until this round has stored, the next look reads the store again.
-	m.next = 0;
-	const held = await waits(id);
-	const parts = due({ ...held, note, now: Date.now() });
-	if (!parts.length) {
-		m.next = soonest(held);
-		return;
-	}
-	const marker = Symbol(id);
-	m.marker = marker;
+	const held = m.registered ? await happened("registered", id) : await waits(id);
+	m.registered = false;
+	const parts = due({ ...held, now: Date.now() });
+	if (!parts.length) return;
+	const running = { read: false };
+	m.running = running;
 	const heard = await self.host.actions.outside(() => listen(entry, parts));
 	// Nothing outside the action changes before it has committed: a conflict runs it again from the start.
-	const stored = await self.host.actions
-		.run("networks.settle", () => (m.marker === marker ? keep(entry, parts, heard, note) : null))
-		.catch((err) => {
-			// Nothing was stored, so what was wanted of this round is wanted still.
-			if (note) wish(id, note);
-			throw err;
-		});
+	const stored = await self.host.actions.run("networks.settle", () => m.running === running && keep(entry, parts, heard));
 	if (!stored) return;
 	m.capabilities = heard.capabilities ?? m.capabilities;
-	m.next = soonest(stored);
+	// "Read now" while it ran: it ends the waits this answer has just set too.
+	if (running.read) await happened("read", id);
 }

@@ -14,47 +14,28 @@
  */
 
 /**
- * @fileoverview When a driver is asked next (CLDMV/digby#19). Pure.
+ * @fileoverview When a driver is asked next, and what ends a wait (CLDMV/digby#19). Pure.
  */
 
 import { describe, expect, it } from "vitest";
 import { REASONS } from "../src/lib/contract.mjs";
-import { after, due, ended, shown } from "../src/lib/wait.mjs";
+import { EVENTS as REAL, after, due, ended, refused, told } from "../src/lib/wait.mjs";
 import { HOUR, MIN, T0 } from "./helpers/reports.mjs";
+import { DECIDED, EVENTS, PARTS, lengthOf } from "./helpers/waits.mjs";
 
 const PAUSES = { lan: { devices: 60, other: 600 }, overlay: { devices: 300, other: 600 } };
-const PARTS = ["networks", "devices", "routes", "dns"];
 const NEVER = "9999-12-31T00:00:00.000Z";
-const at = (ms) => new Date(T0 + ms).toISOString();
+const at = (ms) => (ms === Infinity ? NEVER : new Date(T0 + ms).toISOString());
 const failure = (reason, extra = {}) => ({ state: "failed", reason, retry: null, ...extra });
 const answered = (given) => after({ source: null, rows: [], kind: "lan", pauses: PAUSES, now: T0, ...given });
-
-/** Whose wait each reason is. A new reason in the contract has to be given one here. */
-const WHOSE = {
-	unreachable: "driver",
-	"refused-key": "driver",
-	"certificate-changed": "driver",
-	"rate-limited": "driver",
-	"right-missing": "part",
-	shape: "part",
-	"detail-failed": "part",
-	"rows-dropped": "part",
-	"needs-login": "part",
-	"offline-needs-login": "part",
-	"switched-off": "part",
-	"version-too-old": "part",
-	"not-configured": "driver",
-	"driver-error": "driver",
-	"driver-off": "driver",
-	unknown: "driver"
-};
+const wait = (ms, reason, tries = 1) => ({ until: at(ms), reason, tries });
 
 describe("wait", () => {
 	it("row 13: a rate limit waits as long as told, else 5 minutes", () => {
 		for (const [retry, ms] of [[{ after: 30 }, 30_000], [null, 5 * MIN]]) {
 			const plan = answered({ outcomes: { devices: failure("rate-limited", { retry }) } });
-			expect(plan.driver.wait).toBe(at(ms));
-			const source = plan.driver;
+			expect(plan).toEqual({ driver: wait(ms, "rate-limited"), parts: {} });
+			const source = { wait: plan.driver };
 			expect(due({ source, rows: [], now: T0 + ms - 1 })).toEqual([]);
 			expect(due({ source, rows: [], now: T0 + ms })).toEqual(PARTS);
 		}
@@ -62,41 +43,82 @@ describe("wait", () => {
 
 	it("row 40: a registration ends the driver's wait, and no part is left behind", () => {
 		// Only the devices were due, and they answer that the driver isn't set up.
-		const rows = PARTS.map((part) => ({ part, state: "complete", reason: null, tries: 0, wait: at(part === "devices" ? -1 : -2) }));
+		const rows = PARTS.map((part) => ({ part, reason: null, wait: wait(part === "devices" ? -1 : -2, null, 0) }));
 		const plan = answered({ rows, outcomes: { devices: failure("not-configured") } });
-		expect(plan).toEqual({ driver: { wait: NEVER, reason: "not-configured", tries: 1 }, parts: {} });
-		expect(due({ source: plan.driver, rows, now: T0 + HOUR })).toEqual([]);
-		expect(due({ source: plan.driver, rows, note: "registered", now: T0 })).toEqual(PARTS);
-		expect(ended("registered", { source: plan.driver, rows }).source).toEqual({ wait: null, reason: null, tries: 0 });
+		expect(plan).toEqual({ driver: wait(Infinity, "not-configured"), parts: {} });
+		const source = { wait: plan.driver };
+		expect(due({ source, rows, now: T0 + HOUR })).toEqual([]);
+		const free = ended("registered", { source, rows });
+		expect(free.source.wait).toBe(null);
+		expect(due({ ...free, now: T0 })).toEqual(PARTS);
 	});
 
 	it("row 41: the driver's wait and a part's own never change each other", () => {
-		const rows = [{ part: "routes", state: "failed", reason: "right-missing", tries: 1, wait: at(HOUR) }];
-		// Shorter than the part's: the part's stays.
+		const rows = [{ part: "routes", reason: "right-missing", wait: wait(HOUR, "right-missing") }];
 		const plan = answered({ rows, outcomes: { devices: failure("unreachable") } });
-		expect(plan).toEqual({ driver: { wait: at(MIN), reason: "unreachable", tries: 1 }, parts: {} });
-		expect(due({ source: plan.driver, rows, now: T0 + MIN })).toEqual(["networks", "devices", "dns"]);
-		expect(shown({ source: plan.driver, row: rows[0], now: T0 })).toEqual({ reason: "unreachable", next: at(HOUR) });
-		// An event that doesn't end the driver's wait ends no part's either, unless it is that part's reason.
-		const held = ended("registered", { source: plan.driver, rows });
-		expect(held).toEqual({ source: plan.driver, rows });
+		expect(plan).toEqual({ driver: wait(MIN, "unreachable"), parts: {} });
+		const source = { wait: plan.driver };
+		expect(due({ source, rows, now: T0 + MIN })).toEqual(["networks", "devices", "dns"]);
+		expect(ended("registered", { source, rows })).toEqual({ source, rows });
 		// A part's own failure in the same answer counts its own failures, not the driver's.
 		const both = answered({
-			source: { wait: null, reason: null, tries: 3 },
+			source: { wait: wait(-1, "unreachable", 3) },
 			rows,
 			outcomes: { devices: failure("unreachable"), routes: failure("unknown", { unasked: true }) }
 		});
 		expect([both.driver.tries, both.parts.routes.tries]).toEqual([4, 2]);
 		// A part that answers ends the driver's wait.
-		const fine = answered({ source: plan.driver, rows, outcomes: { devices: { state: "complete", reason: null } } });
-		expect(fine.driver).toEqual({ wait: null, reason: null, tries: 0 });
+		expect(answered({ source, rows, outcomes: { devices: { state: "complete", reason: null } } })).toEqual({ driver: null, parts: { devices: wait(MIN, null, 0) } });
 	});
 
-	it("row 42: every reason of the contract is the driver's or a part's", () => {
-		for (const reason of [...REASONS, "unknown"]) {
-			const plan = answered({ outcomes: { devices: failure(reason) } });
-			const whose = plan.driver.reason === reason ? "driver" : plan.parts.devices ? "part" : "nobody's";
-			expect(whose, reason).toBe(WHOSE[reason]);
+	it("row 42: every reason of the contract has its line, and waits and ends as it says", () => {
+		expect(REAL).toEqual(EVENTS);
+		const reasons = [...REASONS, "unknown", null];
+		expect(Object.keys(DECIDED).sort()).toEqual(reasons.map(String).sort());
+		for (const reason of reasons) {
+			for (const unasked of [false, true]) {
+				const { whose, ends } = DECIDED[String(reason)];
+				const driver = whose === "driver" && !unasked;
+				let held = { source: { wait: null }, rows: [{ part: "devices", reason: null, wait: null }] };
+				for (let tries = 1; tries <= 5; tries++) {
+					const plan = answered({ ...held, outcomes: { devices: failure(reason, { unasked }) } });
+					const made = wait(lengthOf(reason, tries), reason, tries);
+					expect(plan, `${reason}, ${tries}`).toEqual(driver ? { driver: made, parts: {} } : { driver: null, parts: { devices: made } });
+					held = { source: { wait: plan.driver }, rows: [{ part: "devices", reason, wait: plan.parts.devices ?? null }] };
+				}
+				for (const event of EVENTS) {
+					const left = ended(event, held);
+					const now = driver ? left.source.wait : left.rows[0].wait;
+					const before = driver ? held.source.wait : held.rows[0].wait;
+					const expected = !ends.includes(event) ? before : event === "read" ? { ...before, until: null } : null;
+					expect(now, `${reason}, ${event}`).toEqual(expected);
+					expect(due({ ...left, now: T0 }).includes("devices"), `${reason}, ${event}`).toBe(ends.includes(event));
+				}
+			}
 		}
+		// The usual pause after an answer.
+		const usual = [{ part: "devices", reason: null, wait: answered({ outcomes: { devices: { state: "partial", reason: "detail-failed" } } }).parts.devices }];
+		expect(usual[0].wait).toEqual(wait(MIN, null, 0));
+		for (const event of EVENTS) expect(due({ ...ended(event, { source: null, rows: usual }), now: T0 }).includes("devices"), event).toBe(DECIDED.null.ends.includes(event));
+	});
+
+	it("row 43: what a page and Read now are told is the wait that holds the part", () => {
+		const row = { part: "networks", reason: "right-missing", wait: wait(HOUR, "right-missing") };
+		const short = { wait: wait(MIN, "unreachable") };
+		expect(told({ source: short, row, now: T0 })).toEqual({ reason: "right-missing", next: at(HOUR) });
+		expect(told({ source: short, row: { ...row, wait: null }, now: T0 })).toEqual({ reason: "unreachable", next: at(MIN) });
+		// Over: how the last try went, and it is asked now.
+		expect(told({ source: short, row, now: T0 + HOUR })).toEqual({ reason: "right-missing", next: at(HOUR) });
+		expect(told({ there: false, source: short, row, now: T0 })).toEqual({ reason: "driver-off", next: null });
+		// Of two without an end, the one that "Read now" doesn't end, wherever it is and in either order.
+		const [open, shut] = [wait(Infinity, "not-configured"), wait(Infinity, "certificate-changed")];
+		for (const [a, b] of [[open, shut], [shut, open]]) expect(told({ source: { wait: a }, row: { ...row, wait: b }, now: T0 })).toEqual({ reason: "certificate-changed", next: null });
+		const both = ["not-configured", "certificate-changed"];
+		for (const [a, b] of [both, both.toReversed()]) expect(answered({ outcomes: { networks: failure(a), devices: failure(b) } }).driver.reason).toBe("certificate-changed");
+
+		const all = PARTS.map((part) => ({ part, reason: "certificate-changed", wait: shut }));
+		expect(refused({ source: null, rows: all, now: T0 })).toBe("certificate-changed");
+		expect(refused({ source: { wait: shut }, rows: [], now: T0 })).toBe("certificate-changed");
+		expect(refused({ source: null, rows: all.slice(1), now: T0 })).toBe(null);
 	});
 });

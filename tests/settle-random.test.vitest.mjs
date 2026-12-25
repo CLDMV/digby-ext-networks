@@ -21,23 +21,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { days, settle, whose } from "../src/lib/settle.mjs";
-import { HOUR, MIN, T0 } from "./helpers/reports.mjs";
+import { HOUR, MIN, T0, drawing } from "./helpers/reports.mjs";
 
 const SEED = 20261225;
 const RUNS = 500;
 const ANSWERS = 60;
 const ROWS = 40;
-
-function seeded(seed) {
-	let s = seed >>> 0;
-	return () => {
-		s = (s + 0x6d2b79f5) >>> 0;
-		let t = s;
-		t = Math.imul(t ^ (t >>> 15), t | 1);
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-	};
-}
 
 /** One run: the answers, decided before anything reads them. */
 function makeRun(random) {
@@ -156,23 +145,13 @@ function check(answers, fault = {}) {
 }
 
 describe("settle against a simple model", () => {
-	const random = seeded(SEED);
-	const first = [];
-	let draws = 0;
-	let repeats = 0;
-	const counted = () => {
-		const value = random();
-		if (first.length < 4) first.push(value);
-		else if (value === first[0]) repeats++;
-		draws++;
-		return value;
-	};
-	const runs = Array.from({ length: RUNS }, () => makeRun(counted));
+	const { random, draws, repeats } = drawing(SEED);
+	const runs = Array.from({ length: RUNS }, () => makeRun(random));
 	const different = new Set(runs.map((run) => JSON.stringify(run))).size;
 
 	it("row 27: 500 random runs agree with the model, and the four built-in faults are found", { timeout: 300_000 }, () => {
-		console.log(`row 27: seed ${SEED}, ${different} different runs of ${RUNS}, ${draws} draws`);
-		expect(repeats).toBe(0);
+		console.log(`row 27: seed ${SEED}, ${different} different runs of ${RUNS}, ${draws()} draws`);
+		expect(repeats()).toBe(0);
 		expect(different).toBeGreaterThan(450);
 		const wrong = runs.map((run, i) => [i, check(run)]).filter(([, found]) => found);
 		expect(wrong.slice(0, 5)).toEqual([]);

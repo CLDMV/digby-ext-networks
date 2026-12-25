@@ -22,7 +22,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { scratchDir } from "@cldmv/rummage/testing";
 import { descriptor } from "./helpers/driver-standin.mjs";
 import { MIN, HOUR, device, failed, many, network } from "./helpers/reports.mjs";
-import { act, announced, clock, compose, devices, gate, listed, missing, pass, records, refused, round, script, sightings, source, table, until, writeDriver } from "./helpers/composed.mjs";
+import { act, announced, clock, compose, devices, gate, listed, missing, packageOf, pass, records, refused, round, script, sightings, source, table, until, writeDriver } from "./helpers/composed.mjs";
 
 const ALL = ["networks", "devices", "routes", "dns"];
 const SECOND = 1000;
@@ -186,6 +186,89 @@ describe("when a driver is asked again", () => {
 		expect(calls()).toBe(1);
 		held.open();
 		await first;
+	});
+});
+
+describe("what ends a wait, and what is said of it", () => {
+	const part = async (name) => {
+		const { reason, next } = (await source(t)).parts[name];
+		return { reason, next };
+	};
+	const none = (reason) => ({ state: "none", reason });
+	const changed = () => t.api.networks.driver.acme.changed("acme");
+	const readNow = () => act(t, "source.read", { driver: "acme" });
+
+	it("row 45: Read now says that nothing is read when the changed certificate came from capabilities", { timeout: 120_000 }, async () => {
+		await start();
+		await round(t);
+		acme.reads = Object.fromEntries(ALL.map((name) => [name, none("certificate-changed")]));
+		await round(t);
+		const count = acme.calls.capabilities;
+		expect(await readNow()).toEqual({ reason: "certificate-changed" });
+		await round(t, "acme", 24 * HOUR);
+		expect(acme.calls.capabilities).toBe(count);
+		expect(await part("devices")).toEqual({ reason: "certificate-changed", next: null });
+		// Only the devices: the others are read, and the devices still say why they aren't.
+		acme.reads = { ...Object.fromEntries(ALL.map((name) => [name, { state: "ready" }])), devices: none("certificate-changed") };
+		await changed();
+		await round(t, "acme", 0);
+		const reports = calls();
+		expect(await readNow()).toEqual({ reason: null });
+		await round(t, "acme", 0);
+		expect(acme.calls.report.slice(reports)).toEqual([["networks", "routes", "dns"]]);
+		expect(await part("devices")).toEqual({ reason: "certificate-changed", next: null });
+	});
+
+	it("row 46: a registration while the driver is held is not lost, nor is a restart", { timeout: 240_000 }, async () => {
+		const dir = scratchDir("networks-held-");
+		await start({ dir });
+		for (const again of [() => t.api.networks.driver.acme.join(descriptor("acme", { writes: false })), () => restart({ dir })]) {
+			acme.reads.dns = none("not-configured");
+			await round(t);
+			expect(await part("dns")).toEqual({ reason: "not-configured", next: null });
+			acme.parts.devices = failed("refused-key");
+			await round(t, "acme", 61 * SECOND);
+			acme.reads.dns = { state: "ready" };
+			delete acme.parts.devices;
+			await again();
+			const count = calls();
+			await round(t, "acme", 0);
+			expect(calls()).toBe(count);
+			await round(t, "acme", HOUR);
+			expect(acme.calls.report.slice(count)).toEqual([ALL]);
+		}
+	});
+
+	it("row 47: a source taken over is read at once, also after a changed certificate", { timeout: 120_000 }, async () => {
+		await start();
+		await round(t);
+		acme.parts.devices = failed("certificate-changed");
+		await round(t);
+		delete acme.parts.devices;
+		acme.source = "c-2";
+		await changed();
+		await round(t, "acme", 0);
+		expect((await source(t)).other).toBe("c-2");
+		expect((await part("devices")).reason).toBe(null);
+		const count = calls();
+		await act(t, "source.accept", { driver: "acme", other: "c-2" });
+		await round(t, "acme", 0);
+		expect(acme.calls.report.slice(count)).toEqual([ALL]);
+		expect((await source(t)).other).toBe(null);
+	});
+
+	it("row 48: the page shows the longer wait and its reason, and a driver that is off as off", { timeout: 180_000 }, async () => {
+		await start();
+		await round(t);
+		acme.parts.devices = failed("right-missing");
+		await round(t, "acme", 61 * SECOND);
+		const own = new Date(Date.now() + HOUR).toISOString();
+		acme.parts.networks = failed("unreachable");
+		await round(t, "acme", 10 * MIN);
+		expect(await part("devices")).toEqual({ reason: "right-missing", next: own });
+		expect(await part("networks")).toEqual({ reason: "unreachable", next: new Date(Date.now() + MIN).toISOString() });
+		await t.setEnabled(packageOf("acme"), false);
+		for (const name of ALL) expect(await part(name)).toEqual({ reason: "driver-off", next: null });
 	});
 });
 

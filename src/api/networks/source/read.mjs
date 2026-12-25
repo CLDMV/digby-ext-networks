@@ -25,7 +25,7 @@ import { readNow } from "../../../lib/run.mjs";
 
 /**
  * @param {{ driver: string }} args
- * @returns {Promise<{ reason: string|null }>} why it won't be read, or null when it will
+ * @returns {Promise<{ reason: string|null }>} why nothing will be read, or null when something will
  * @throws {Error} PERMISSION_DENIED; invalid-request for a driver that isn't there
  */
 export async function read(args) {

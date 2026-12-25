@@ -25,6 +25,29 @@ export const HOUR = 60 * MIN;
 export const DAY = 24 * HOUR;
 export const T0 = Date.parse("2026-12-01T00:00:00.000Z");
 
+/**
+ * Random numbers from a seed (mulberry32), counted, with a watch on whether they begin to repeat.
+ * @returns {{ random: () => number, draws: () => number, repeats: () => number }}
+ */
+export function drawing(seed) {
+	let s = seed >>> 0;
+	let draws = 0;
+	let repeats = 0;
+	let first = null;
+	const random = () => {
+		s = (s + 0x6d2b79f5) >>> 0;
+		let t = s;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		const value = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		draws++;
+		if (first === null) first = value;
+		else if (value === first) repeats++;
+		return value;
+	};
+	return { random, draws: () => draws, repeats: () => repeats };
+}
+
 const pair = (n) => n.toString(16).padStart(2, "0");
 
 export const device = (n, over = {}) => ({

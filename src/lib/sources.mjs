@@ -22,7 +22,7 @@ import { PARTS, readable } from "./contract.mjs";
 import { get, list } from "./drivers.mjs";
 import { lastCapabilities } from "./run.mjs";
 import { readRuns, readSources } from "./store.mjs";
-import { shown } from "./wait.mjs";
+import { told } from "./wait.mjs";
 
 /** No other source waiting, and every part the driver can be asked for answered at its last try. */
 function fine(other, rows, can) {
@@ -43,7 +43,7 @@ export async function sources() {
 		const parts = PARTS.flatMap((part) => {
 			const row = rows.find((run) => run.part === part);
 			if (!row) return [];
-			const { reason, next } = shown({ source, row, now: Date.now() });
+			const { reason, next } = told({ there: Boolean(entry), source, row, now: Date.now() });
 			return [[part, { state: row.state, reason, tried: row.tried, complete: row.complete, next }]];
 		});
 		return {
