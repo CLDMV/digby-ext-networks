@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-25T13:54:09-08:00 (1798235649)
+ *	@Last modified time: 2026-12-25T14:19:56-08:00 (1798237196)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -51,9 +51,13 @@ function seenNow(part, row, at) {
 	return part === "devices" && row.online === true && row.seen === null ? { ...row, seen: at } : row;
 }
 
-/** "Didn't say" never replaces something known. `claimed` are the addresses rows of this answer have. */
-function kept(known, said, claimed) {
+/**
+ * "Didn't say" never replaces something known. `claimed` are the addresses rows of this answer have, `last` the time of
+ * the answer `known` came with. A device that has gone offline was last seen at the last answer that said online.
+ */
+function kept(known, said, claimed, last) {
 	const row = { ...said };
+	if (row.seen === null) row.seen = known.online === true && row.online === false ? last : (known.seen ?? null);
 	for (const key of ["guest", "purpose"]) if (row[key] === null) row[key] = known[key] ?? null;
 	if (row.addresses?.length === 0) row.addresses = (known.addresses ?? []).filter((item) => !claimed.has(item.value));
 	return row;
@@ -112,7 +116,7 @@ export function settle({ name, part, have, run, now, trust }) {
 			result.ids.push(id);
 			continue;
 		}
-		const sighting = { ...old, external, row: kept(old.row, row, claimed), last: at, gone: null, missing: null };
+		const sighting = { ...old, external, row: kept(old.row, row, claimed, old.last), last: at, gone: null, missing: null };
 		if (!isDeepStrictEqual(sighting, old)) result.change.push(sighting);
 		if (old.gone || old.external !== external || !quiet(old.row, sighting.row)) result.ids.push(old.id);
 		if (moved.has(external)) result.renamed.push({ from: old.external, to: external });

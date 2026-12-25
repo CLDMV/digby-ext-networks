@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-25T13:55:07-08:00 (1798235707)
+ *	@Last modified time: 2026-12-25T14:19:56-08:00 (1798237196)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -66,9 +66,4 @@ export async function writeSource(row) {
 	const made = { ...row, id: UUID.TB().toString() };
 	await db().insert(sources).values(made).run();
 	return made;
-}
-
-/** End every wait of a driver. */
-export async function clearWaits(driver) {
-	await db().update(runs).set({ wait: null }).where(eq(runs.driver, driver)).run();
 }

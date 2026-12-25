@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-25T13:52:01-08:00 (1798235521)
+ *	@Last modified time: 2026-12-25T14:19:56-08:00 (1798237196)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -81,7 +81,11 @@ export const sources = table(
 		kind: text("kind").notNull(),
 		source: text("source"),
 		other: text("other"),
-		since: text("since")
+		since: text("since"),
+		// The wait that holds the whole driver (src/lib/wait.mjs).
+		reason: text("reason"),
+		tries: integer("tries").notNull(),
+		wait: text("wait")
 	},
 	(t) => [uniqueIndex("networks__source_key").on(t.driver)]
 );

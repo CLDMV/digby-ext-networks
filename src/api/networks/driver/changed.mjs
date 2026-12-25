@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-25T13:55:07-08:00 (1798235707)
+ *	@Last modified time: 2026-12-25T14:19:56-08:00 (1798237196)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -20,8 +20,7 @@
 
 import { self } from "@cldmv/rummage/runtime";
 import { get } from "../../../lib/drivers.mjs";
-import { forget, wish } from "../../../lib/run.mjs";
-import { clearWaits } from "../../../lib/store.mjs";
+import { forget, lift, wish } from "../../../lib/run.mjs";
 
 /**
  * @param {{ id: string }} args
@@ -34,5 +33,5 @@ export async function changed(args) {
 	if (!owner || entry?.owner !== owner) throw self.host.errors.answer("PERMISSION_DENIED", "self.networks.driver.changed: a driver says this only about an id it has registered");
 	forget(id);
 	wish(id, "changed");
-	await clearWaits(id);
+	await lift("changed", id);
 }

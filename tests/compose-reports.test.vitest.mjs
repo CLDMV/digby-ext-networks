@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-25T14:01:47-08:00 (1798236107)
+ *	@Last modified time: 2026-12-25T14:19:56-08:00 (1798237196)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -128,6 +128,8 @@ describe("when a driver is asked again", () => {
 		acme.parts.devices = failed("refused-key");
 		await round(t, "acme", 61 * SECOND);
 		expect(acme.calls.report.at(-1)).toEqual(["devices"]);
+		const waiting = (await source(t)).parts;
+		expect([waiting.networks.state, waiting.networks.reason]).toEqual(["complete", "refused-key"]);
 		const count = calls();
 		await round(t, "acme", 10 * MIN);
 		expect(calls()).toBe(count);

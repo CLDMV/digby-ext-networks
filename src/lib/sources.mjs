@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-25T13:55:07-08:00 (1798235707)
+ *	@Last modified time: 2026-12-25T14:19:56-08:00 (1798237196)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -22,7 +22,7 @@ import { PARTS, readable } from "./contract.mjs";
 import { get, list } from "./drivers.mjs";
 import { lastCapabilities } from "./run.mjs";
 import { readRuns, readSources } from "./store.mjs";
-import { upcoming } from "./wait.mjs";
+import { shown } from "./wait.mjs";
 
 /** No other source waiting, and every part the driver can be asked for answered at its last try. */
 function fine(other, rows, can) {
@@ -42,7 +42,9 @@ export async function sources() {
 		const can = lastCapabilities(id);
 		const parts = PARTS.flatMap((part) => {
 			const row = rows.find((run) => run.part === part);
-			return row ? [[part, { state: row.state, reason: row.reason, tried: row.tried, complete: row.complete, next: upcoming(row) }]] : [];
+			if (!row) return [];
+			const { reason, next } = shown({ source, row, now: Date.now() });
+			return [[part, { state: row.state, reason, tried: row.tried, complete: row.complete, next }]];
 		});
 		return {
 			id,

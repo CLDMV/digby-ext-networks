@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-25T13:57:37-08:00 (1798235857)
+ *	@Last modified time: 2026-12-25T14:19:56-08:00 (1798237196)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -152,6 +152,20 @@ describe("settle", () => {
 			expect(values(w, "d-1")).toEqual([]);
 			expect(values(w, "d-2")).toEqual(["10.0.10.60"]);
 		}
+	});
+
+	it("row 39: an answer without `seen` never loses a time; gone offline, it is the last answer that said online", () => {
+		const w = world();
+		w.answer(complete([device(1, { online: true, seen: null })]), T0);
+		w.answer(complete([device(1, { online: true, seen: null })]), T0 + MIN);
+		w.answer(complete([device(1, { online: false, seen: null })]), T0 + 2 * MIN);
+		expect(w.of("d-1").row.seen).toBe(new Date(T0 + MIN).toISOString());
+		w.answer(complete([device(1, { online: null, seen: null })]), T0 + 3 * MIN);
+		expect(w.of("d-1").row.seen).toBe(new Date(T0 + MIN).toISOString());
+		const told = world();
+		told.answer(complete([device(2, { online: false, seen: "2026-11-30T00:00:00.000Z" })]), T0);
+		told.answer(complete([device(2, { online: false, seen: null })]), T0 + MIN);
+		expect(told.of("d-2").row.seen).toBe("2026-11-30T00:00:00.000Z");
 	});
 
 	it("row 34: only `seen` of an online device moving is stored and not announced", () => {

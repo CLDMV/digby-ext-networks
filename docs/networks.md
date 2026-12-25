@@ -29,11 +29,11 @@ that entered through the composed api — capture what a stored closure needs du
 
 `networks` asks each driver by itself and keeps what it answered. A router or other `lan` driver is asked for its devices every minute and for its networks and DNS every 10 minutes; an `overlay` driver every 5 minutes for devices and every 10 for the rest. These pauses are settings, from 10 seconds to one hour. A part the driver says it can't read isn't asked for, and what is already stored of it stays.
 
-After a failure the next try depends on the reason (see the table of reason codes). Some reasons hold the whole driver, so that one refused key isn't tried again by the other parts. The wait is kept across a restart. A reading is given up after two minutes and tried again, and an answer that comes after that is thrown away.
+After a failure the next try depends on the reason (see the table of reason codes). Some reasons hold the whole driver, so that one refused key isn't tried again by the other parts. Such a wait is the driver's and leaves each part's own wait as it is: a part is asked when both are over. A part that answers ends the driver's wait. The wait is kept across a restart. A reading is given up after two minutes and tried again, and an answer that comes after that is thrown away.
 
 **Why nothing disappears when the router is silent.** Only a complete answer can make a device or network count as gone. A failed reading changes nothing but the age, and a partial one only adds and updates. A device's missing time grows with each complete answer without it, by at most one hour, so a source that was silent for a week adds hardly anything. When more than half of at least five rows would go at once, the answer is taken as partial until a complete answer at least an hour later still says so.
 
-A value the source didn't give never replaces a known one: whether a device is a guest, what a network is for, and a device's last address (unless another device has that address now).
+A value the source didn't give never replaces a known one: whether a device is a guest, what a network is for, and a device's last address (unless another device has that address now). The same holds for when a device was last seen: when it goes offline and the source gives no time, it is the time of the last answer that said it was online.
 
 **Another console.** When a driver's source suddenly is a different one (a replaced or reset console, a wrong address), nothing of its answers is stored and nothing goes. A person can take the new one over; its next complete answer then counts at once.
 
