@@ -48,6 +48,8 @@ export const sightings = table(
 		row: text("row", { mode: "json" }).notNull(),
 		first: text("first").notNull(),
 		last: text("last").notNull(),
+		// When it last came back after it had counted as gone.
+		back: text("back"),
 		gone: text("gone"),
 		missing: text("missing", { mode: "json" })
 	},

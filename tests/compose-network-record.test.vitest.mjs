@@ -20,19 +20,21 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { device, network } from "./helpers/reports.mjs";
-import { clock, compose, devices, listed, records, round, script, write, writeDriver } from "./helpers/composed.mjs";
+import { MEMBER, clock, compose, devices, listed, records, round, script, write, writeAs, writeDriver, writeWriter } from "./helpers/composed.mjs";
 
 let acmeDir;
+let outsiderDir;
 let t;
 let acme;
 
 beforeAll(() => {
 	acmeDir = writeDriver("acme");
+	outsiderDir = writeWriter("outsider", "@cldmv/digby-ext-outsider");
 });
 beforeEach(async () => {
 	clock();
 	acme = script("acme");
-	t = await compose({ packages: [acmeDir] });
+	t = await compose({ packages: [acmeDir, outsiderDir] });
 }, 300_000);
 afterEach(async () => {
 	await t?.close();
@@ -66,6 +68,9 @@ describe("the network record", () => {
 		const [{ id }] = records(t);
 		expect(await write(t, id, { note: "upstairs", range: { from: "::ffff:10.0.1.10", to: "10.0.1.99" } })).toBe(null);
 		expect((await write(t, id, { external: { id: "n-2" } }))?.code).toBe("PERMISSION_DENIED");
+		// Somebody without the right, and another package's own work.
+		expect((await write(t, id, { note: "theirs" }, MEMBER))?.code).toBe("PERMISSION_DENIED");
+		expect(await writeAs(t, "outsider", { recordType: "network", op: "update", id, fields: { note: "theirs" } })).toBe("PERMISSION_DENIED");
 		expect(await write(t, id, { range: { from: "10.0.1.99", to: "10.0.1.10" } })).toEqual({ code: "invalid-field", field: "range" });
 		acme.rows.networks = [network(1, { name: "Renamed" })];
 		await round(t);

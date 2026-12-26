@@ -112,11 +112,11 @@ export function settle({ name, part, have, run, now, trust }) {
 		const row = seenNow(name, said, at);
 		if (!old) {
 			const id = UUID.TB().toString();
-			result.add.push({ id, external, row, first: at, last: at, gone: null, missing: null });
+			result.add.push({ id, external, row, first: at, last: at, back: null, gone: null, missing: null });
 			result.ids.push(id);
 			continue;
 		}
-		const sighting = { ...old, external, row: kept(old.row, row, claimed, old.last), last: at, gone: null, missing: null };
+		const sighting = { ...old, external, row: kept(old.row, row, claimed, old.last), last: at, back: old.gone ? at : old.back, gone: null, missing: null };
 		if (!isDeepStrictEqual(sighting, old)) result.change.push(sighting);
 		if (old.gone || old.external !== external || !quiet(old.row, sighting.row)) result.ids.push(old.id);
 		if (moved.has(external)) result.renamed.push({ from: old.external, to: external });
@@ -124,8 +124,8 @@ export function settle({ name, part, have, run, now, trust }) {
 
 	// THE SUDDEN SHRINK: more than half of at least five would go at once. Taken as partial until it has held an hour.
 	const missing = absent.filter((sighting) => !taken.has(sighting.id));
-	// Rows that came with the shrink, or since it began, don't make it look smaller.
-	const present = have.filter((sighting) => !sighting.gone && sighting.first < (before.shrunk ?? at));
+	// Rows that came, or came back, with the shrink or since it began don't make it look smaller.
+	const present = have.filter((sighting) => !sighting.gone && (sighting.back ?? sighting.first) < (before.shrunk ?? at));
 	const going = present.filter((sighting) => missing.includes(sighting));
 	const short = present.length >= 5 && going.length * 2 > present.length;
 	let shrunk = short ? before.shrunk : null;

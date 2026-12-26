@@ -23,7 +23,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { scratchDir } from "@cldmv/rummage/testing";
 import { descriptor } from "./helpers/driver-standin.mjs";
 import { MIN, HOUR, device, failed, many, network } from "./helpers/reports.mjs";
-import { act, announced, clock, compose, devices, gate, listed, missing, packageOf, pass, records, refused, round, script, sightings, source, table, until, writeDriver } from "./helpers/composed.mjs";
+import { act, announced, clock, compose, devices, enable, gate, listed, missing, pass, records, refused, round, script, sightings, source, table, until, writeDriver } from "./helpers/composed.mjs";
 
 const ALL = ["networks", "devices", "routes", "dns"];
 const SECOND = 1000;
@@ -268,7 +268,7 @@ describe("what ends a wait, and what is said of it", () => {
 		await round(t, "acme", 10 * MIN);
 		expect(await part("devices")).toEqual({ reason: "right-missing", next: own });
 		expect(await part("networks")).toEqual({ reason: "unreachable", next: new Date(Date.now() + MIN).toISOString() });
-		await t.setEnabled(packageOf("acme"), false);
+		await enable(t, "acme", false);
 		for (const name of ALL) expect(await part(name)).toEqual({ reason: "driver-off", next: null });
 	});
 });
@@ -295,7 +295,8 @@ describe("what of an answer is stored", () => {
 		const before = stored();
 		acme.rows.networks = [network(1, { name: "Renamed" })];
 		acme.rows.devices = many(device, 4);
-		const off = t.fault("host.records.apply", { reject: "no store" });
+		// `throw`, not `reject`: both leaves aren't `async`, and there a `reject` never arrives (another error does).
+		const off = t.fault("host.records.apply", { throw: "no store" });
 		await round(t);
 		expect(stored()).toEqual(before);
 		off();
@@ -307,7 +308,7 @@ describe("what of an answer is stored", () => {
 		acme.parts = Object.fromEntries(ALL.map((part) => [part, failed("not-configured")]));
 		await round(t);
 		const count = calls();
-		const broken = t.fault("host.state.changed", { reject: "no store" });
+		const broken = t.fault("host.state.changed", { throw: "no store" });
 		acme.parts = {};
 		await t.api.networks.driver.acme.join(descriptor("acme", { writes: false }));
 		await round(t, "acme", 0);
@@ -322,7 +323,7 @@ describe("what of an answer is stored", () => {
 		const said = [];
 		const spies = ["log", "info", "warn", "error"].map((name) => vi.spyOn(console, name).mockImplementation((...args) => said.push(inspect(args, { depth: 9 }))));
 		const values = 'params: {"name":{"reported":"device-1"},"mac":"00:00:5e:00:53:01"}';
-		const off = t.fault("host.state.changed", { reject: Object.assign(new Error(`Failed query: update\n${values}`), { params: [values] }) });
+		const off = t.fault("host.state.changed", { throw: Object.assign(new Error(`Failed query: update\n${values}`), { params: [values] }) });
 		try {
 			const count = calls();
 			await round(t);
@@ -349,7 +350,8 @@ describe("what of an answer is stored", () => {
 			for (const spy of spies) spy.mockRestore();
 		}
 		const lines = said.join("\n");
-		expect(lines).toContain("[networks] driver acme: not stored: ");
+		// `unknown`: it was this error, which has no code, and no other.
+		expect(lines).toContain("[networks] driver acme: not stored: unknown");
 		for (const private_ of ["device-1", "00:00:5e"]) expect(lines).not.toContain(private_);
 	});
 

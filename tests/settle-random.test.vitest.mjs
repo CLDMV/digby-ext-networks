@@ -55,7 +55,7 @@ function makeRun(random) {
 
 /** The simple model: the whole list so far, worked through from the start. */
 function model(answers) {
-	const known = new Map(); // id → { goneSince: boolean, millis: number }
+	const known = new Map(); // id → { gone: boolean, millis: number, there: number }, `there` since when without a break
 	let source = null;
 	let complete = null;
 	let shrunk = null;
@@ -63,13 +63,13 @@ function model(answers) {
 		if (from !== null && source !== null && from !== source) continue;
 		source ??= from;
 		if (part.state === "failed") continue;
-		// Rows that came since the shrink began are no part of it.
-		const present = [...known].filter(([, item]) => !item.gone && item.first < (shrunk ?? now)).map(([id]) => id);
+		// Rows that came, or came back, since the shrink began are no part of it.
+		const present = [...known].filter(([, item]) => !item.gone && item.there < (shrunk ?? now)).map(([id]) => id);
 		const there = new Set([...part.rows.map((row) => row.id), ...part.unsure]);
 		const going = present.filter((id) => !there.has(id));
 		const short = present.length >= 5 && going.length * 2 > present.length;
 		if (!short) shrunk = null;
-		for (const { id } of part.rows) known.set(id, { gone: false, millis: 0, first: known.get(id)?.first ?? now });
+		for (const { id } of part.rows) known.set(id, { gone: false, millis: 0, there: known.get(id)?.gone === false ? known.get(id).there : now });
 		if (part.state !== "complete") continue;
 		if (short) {
 			if (shrunk === null || now - shrunk < HOUR) {
@@ -105,7 +105,7 @@ const FAULTS = {
 	"compare the source after storing": { whose: ({ id }) => whose({ stored: { source: id }, id }) }
 };
 
-/** What is wrong in one run, or null. */
+/** The first thing that is wrong in one run, `{ at, what }` with `at` the answer's place and what settle and the model say, or null. */
 function check(answers, fault = {}) {
 	const judge = fault.whose ?? whose;
 	const apply = fault.settle ?? settle;
@@ -124,24 +124,34 @@ function check(answers, fault = {}) {
 			have = [...have.map((sighting) => result.change.find((changed) => changed.id === sighting.id) ?? sighting), ...result.add];
 			run = result.run;
 			const again = apply({ name: "devices", part, have, run, now, trust: false });
-			if (again.add.length || again.change.length || again.ids.length) return `${i}: twice gives something new`;
+			if (again.add.length || again.change.length || again.ids.length) return { at: i, what: "twice gives something new", settle: again };
 		}
 		const gone = have.filter((sighting) => sighting.gone).map((sighting) => `${sighting.external}:${days(sighting.missing)}`);
-		if (!isDeepStrictEqual(gone.sort(), model(answers.slice(0, i + 1)))) return `${i}: gone or days differ`;
-		if (new Set(have.map((sighting) => sighting.external)).size !== have.length) return `${i}: a sighting is there twice`;
+		const expected = model(answers.slice(0, i + 1));
+		if (!isDeepStrictEqual(gone.sort(), expected)) return { at: i, what: "gone or days differ", settle: gone, model: expected };
+		if (new Set(have.map((sighting) => sighting.external)).size !== have.length) return { at: i, what: "a sighting is there twice", settle: have };
 		const claimed = new Set(part.rows.flatMap((row) => row.addresses.map((item) => item.value)));
 		for (const sighting of have) {
 			if (!firsts.has(sighting.external)) firsts.set(sighting.external, sighting.first);
-			if (firsts.get(sighting.external) !== sighting.first) return `${i}: first changed`;
+			if (firsts.get(sighting.external) !== sighting.first) return { at: i, what: "first changed", settle: sighting };
 			const old = before.find((item) => item.id === sighting.id);
 			if (!old) continue;
 			const wentNow = sighting.gone && !old.gone;
-			if (wentNow && (part.state !== "complete" || who === "other" || part.unsure.includes(sighting.external))) return `${i}: went without a complete answer`;
-			if (old.row.guest !== null && sighting.row.guest === null) return `${i}: a known guest became unknown`;
-			if (sighting.row.addresses.length === 0 && old.row.addresses.some((item) => !claimed.has(item.value))) return `${i}: a known address was lost`;
+			if (wentNow && (part.state !== "complete" || who === "other" || part.unsure.includes(sighting.external))) return { at: i, what: "went without a complete answer", settle: sighting };
+			if (old.row.guest !== null && sighting.row.guest === null) return { at: i, what: "a known guest became unknown", settle: sighting };
+			if (sighting.row.addresses.length === 0 && old.row.addresses.some((item) => !claimed.has(item.value))) return { at: i, what: "a known address was lost", settle: sighting };
 		}
 	}
 	return null;
+}
+
+/** Print the shortest wrong run whole: what settle and the model say, and every answer up to there. */
+function tell(runs, wrong) {
+	const { run, at, what, settle: ours, model: theirs = null } = wrong.reduce((a, b) => (b.at < a.at ? b : a));
+	console.log(`row 27: ${wrong.length} runs are wrong, the shortest is run ${run} at answer ${at}: ${what}`);
+	console.log(`row 27: settle ${JSON.stringify(ours)}`);
+	console.log(`row 27: model ${JSON.stringify(theirs)}`);
+	for (const [i, answer] of runs[run].slice(0, at + 1).entries()) console.log(`row 27: answer ${i} ${JSON.stringify(answer)}`);
 }
 
 describe("settle against a simple model", () => {
@@ -153,8 +163,9 @@ describe("settle against a simple model", () => {
 		console.log(`row 27: seed ${SEED}, ${different} different runs of ${RUNS}, ${draws()} draws`);
 		expect(repeats()).toBe(0);
 		expect(different).toBeGreaterThan(450);
-		const wrong = runs.map((run, i) => [i, check(run)]).filter(([, found]) => found);
-		expect(wrong.slice(0, 5)).toEqual([]);
+		const wrong = runs.map((run, i) => ({ run: i, ...check(run) })).filter(({ what }) => what);
+		if (wrong.length) tell(runs, wrong);
+		expect(wrong.slice(0, 5).map(({ run, at, what }) => `run ${run}, answer ${at}: ${what}`)).toEqual([]);
 		for (const [name, fault] of Object.entries(FAULTS)) {
 			const found = runs.some((run) => check(run, fault));
 			console.log(`row 27: fault "${name}" ${found ? "found" : "NOT found"}`);

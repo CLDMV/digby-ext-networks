@@ -21,7 +21,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { scratchDir } from "@cldmv/rummage/testing";
 import { device } from "./helpers/reports.mjs";
-import { ADMIN, MEMBER, announced, clock, compose, devices, eventually, packageOf, refused, round, script, seen, sightings, source, sources, writeDriver, writeReader } from "./helpers/composed.mjs";
+import { ADMIN, MEMBER, announced, clock, compose, devices, enable, eventually, refused, round, script, seen, sightings, source, sources, writeDriver, writeReader } from "./helpers/composed.mjs";
 
 let acmeDir;
 let t;
@@ -63,11 +63,12 @@ describe("what stays", () => {
 		await start();
 		await round(t);
 		const ids = sightings(t, "devices").map(({ id }) => id);
-		await t.setEnabled(packageOf("acme"), false);
+		await enable(t, "acme", false);
 		expect(t.scheduler.has("networks.read.acme")).toBe(false);
 		expect((await devices(t)).devices).toHaveLength(3);
 		expect((await source(t)).parts.devices.complete).toBeTruthy();
-		await t.setEnabled(packageOf("acme"), true);
+		await enable(t, "acme", true);
+		expect(t.scheduler.has("networks.read.acme")).toBe(true);
 		await round(t);
 		expect(sightings(t, "devices").map(({ id }) => id)).toEqual(ids);
 	});

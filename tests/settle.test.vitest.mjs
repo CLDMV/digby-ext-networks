@@ -92,6 +92,22 @@ describe("settle", () => {
 		expect(w.gone()).toEqual(ids("d", 5, 12));
 	});
 
+	it("row 56: devices that come back with the shrink, or since it began, don't make it look smaller", () => {
+		const w = world();
+		const all = many(device, 11);
+		w.answer(complete(all), T0);
+		w.answer(complete(all.slice(0, 6)), T0 + MIN);
+		expect(w.gone()).toEqual(ids("d", 7, 11));
+		// Six are there. Four of them are missing now, and the five that were gone are back.
+		const now = [...all.slice(0, 2), ...all.slice(6)];
+		for (const minute of [2, 2, 12]) {
+			w.answer(complete(now), T0 + minute * MIN);
+			expect(w.gone()).toEqual([]);
+		}
+		w.answer(complete(now), T0 + 63 * MIN);
+		expect(w.gone()).toEqual(ids("d", 3, 6));
+	});
+
 	it("row 5: 3 of 4 missing, and exactly half of 10, go at once", () => {
 		const few = world();
 		few.answer(complete(many(device, 4)), T0);

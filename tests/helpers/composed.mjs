@@ -32,7 +32,6 @@ const STORE = [path.join(rummage, "packages", "rummage-ext-store"), path.join(ru
 
 export const ADMIN = Object.freeze({ sub: "p_ada", email: "ada@example.com", deviceId: "d_ada", isAdmin: true, roles: [] });
 export const MEMBER = Object.freeze({ sub: "p_bob", email: "bob@example.com", deviceId: "d_bob", isAdmin: false, roles: [] });
-export const packageOf = (id) => `@cldmv/digby-ext-networks-driver-${id}`;
 
 const shared = (globalThis.__digbyNetworksTest ??= { drivers: {}, seen: {} });
 
@@ -158,6 +157,38 @@ export function deactivate() {}
 	return writeStandin({ id, name, base: id, leaves: { [id]: text } });
 }
 
+/**
+ * A package that is no driver. In a job of its own it writes the `mutation` a test left in `seen`, and leaves the code
+ * it got there, null when it was let in.
+ */
+export function writeWriter(id, name) {
+	const text = `import { self } from ${RUNTIME_IMPORT};
+
+export function activate() {
+	const apply = self.host.records.apply;
+	self.host.scheduler.every(3600000, async () => {
+		const mine = globalThis.__digbyNetworksTest.seen.${id};
+		try {
+			await apply(mine.mutation);
+			mine.code = null;
+		} catch (err) {
+			mine.code = err?.code ?? "none";
+		}
+	}, { name: "${id}.write" });
+}
+
+export function deactivate() {}
+`;
+	return writeStandin({ id, name, base: id, leaves: { [id]: text } });
+}
+
+/** Have the package of `writeWriter` write, and answer the code it got. */
+export async function writeAs(t, id, mutation) {
+	shared.seen[id] = { mutation };
+	await t.scheduler.run(`${id}.write`);
+	return shared.seen[id].code;
+}
+
 export const seen = (id) => shared.seen[id];
 
 /** Freeze `Date` at the suites' start. Timers stay real. */
@@ -183,6 +214,12 @@ export function compose({ packages = [], dir = null, actions = {} } = {}) {
 		actions: { transactions: true, effects: true, ...actions },
 		...(dir ? { storage: { dir } } : {})
 	});
+}
+
+/** Switch a driver's package on or off. The host wants its extension id, and only answers when it did nothing. */
+export async function enable(t, id, on) {
+	const answer = await t.setEnabled(`digby.networks-driver-${id}`, on);
+	if (!answer.ok || !answer.changed) throw new Error(`enable: ${id} was not switched: ${answer.reason ?? "it already was"}`);
 }
 
 /** The job's look at a driver, `later` milliseconds after the last thing. */

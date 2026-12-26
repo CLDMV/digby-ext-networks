@@ -45,7 +45,7 @@ export async function validate(mutation, current, by) {
 	if (mutation.op === "delete") throw refuse("PERMISSION_DENIED", "A network record isn't deleted", "id");
 	const own = by?.module === OWN;
 	if (!own) {
-		if (by?.module) throw refuse("PERMISSION_DENIED", "Only networks and a person write a network", "recordType");
+		// Not by `by.module`: what a page writes comes as the host's own module. Work without a person is refused here too.
 		await change("records.network");
 		if (mutation.op !== "update") throw refuse("PERMISSION_DENIED", "A network comes from its source", "recordType");
 	}
