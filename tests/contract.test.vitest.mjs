@@ -26,10 +26,10 @@ import { fileURLToPath } from "node:url";
 import { REASONS, WRITES, capabilities, reason } from "../src/lib/contract.mjs";
 import { add, ask, clear } from "../src/lib/drivers.mjs";
 
-const host = vi.hoisted(() => ({ check: null, call: null }));
-vi.mock("@cldmv/rummage/runtime", () => ({
-	self: { host: { callback: { check: (...args) => host.check(...args), call: (...args) => host.call(...args) } } }
-}));
+const host = { check: null, call: null };
+const self = {
+	host: { callback: { check: (...args) => host.check(...args), call: (...args) => host.call(...args) } }
+};
 
 const SRC = fileURLToPath(new URL("../src", import.meta.url));
 const entry = () => ({ id: "acme", kind: "lan", title: "Acme", owner: "@example/acme", writes: false, leaves: { capabilities: "a.capabilities", report: "a.report" } });
@@ -75,8 +75,8 @@ describe("the driver contract", () => {
 
 	it("row 8 (ask): without plan, ask calls nothing", async () => {
 		add(entry());
-		for (const leaf of ["plan", "apply", "check"]) expect(await ask("acme", leaf, {})).toEqual({ reason: "switched-off" });
-		expect(await ask("nobody", "plan")).toEqual({ reason: "driver-off" });
+		for (const leaf of ["plan", "apply", "check"]) expect(await ask(self, "acme", leaf, {})).toEqual({ reason: "switched-off" });
+		expect(await ask(self, "nobody", "plan")).toEqual({ reason: "driver-off" });
 		expect(host.check).not.toHaveBeenCalled();
 		expect(host.call).not.toHaveBeenCalled();
 	});
@@ -91,19 +91,19 @@ describe("the driver contract", () => {
 				host.call = vi.fn(async () => {
 					throw Object.assign(new Error("refused for key abc123 at 10.0.10.1"), code ? { code } : null);
 				});
-				expect(await ask("acme", "report", { parts: [] })).toEqual({ reason: "driver-error" });
+				expect(await ask(self, "acme", "report", { parts: [] })).toEqual({ reason: "driver-error" });
 				expect(host.call.mock.calls).toEqual([["@example/acme", "a.report", { parts: [] }]]);
 				expect(lines).toEqual(["[networks] driver acme: report: driver-error"]);
 			}
 			// An answer that isn't data is no answer: every reader finds the wrong form.
 			lines.length = 0;
 			host.call = vi.fn(async () => ({ version: "9.4.0", refresh: () => {} }));
-			expect(await ask("acme", "capabilities")).toEqual({ answer: null });
+			expect(await ask(self, "acme", "capabilities")).toEqual({ answer: null });
 			expect(lines).toEqual(["[networks] driver acme: capabilities: shape"]);
 			// What the driver changes afterwards doesn't reach the answer.
 			const given = { reads: { dns: { state: "ready" } } };
 			host.call = vi.fn(async () => given);
-			const { answer } = await ask("acme", "capabilities");
+			const { answer } = await ask(self, "acme", "capabilities");
 			given.reads.dns.state = "off";
 			expect(answer.reads.dns.state).toBe("ready");
 		} finally {
@@ -123,7 +123,7 @@ describe("the driver contract", () => {
 				let answerNow;
 				host.call = vi.fn(() => new Promise((resolve) => (answerNow = resolve)));
 				let out = "waiting";
-				void ask("acme", leaf).then((result) => (out = result));
+				void ask(self, "acme", leaf).then((result) => (out = result));
 				await vi.advanceTimersByTimeAsync(limit - 1);
 				expect(out).toBe("waiting");
 				await vi.advanceTimersByTimeAsync(1);
@@ -134,7 +134,7 @@ describe("the driver contract", () => {
 			}
 			// One that answers in time leaves no timer behind.
 			host.call = vi.fn(async () => ({}));
-			expect(await ask("acme", "report")).toEqual({ answer: {} });
+			expect(await ask(self, "acme", "report")).toEqual({ answer: {} });
 			expect(vi.getTimerCount()).toBe(0);
 		} finally {
 			warn.mockRestore();
