@@ -17,20 +17,19 @@
  * WHO MAY LOOK (CLDMV/digby#19). Administrators, for now; when rights per person come, this function changes.
  */
 
-import { self } from "@cldmv/rummage/runtime";
-
 /**
+ * @param {object} self — the caller's own `self`
  * @param {string} where — the surface, for the refusal
  * @param {{ packages?: string[] }} [opts] — the packages that may look too, for their own server work (no person)
  * @returns {Promise<object|null>} as `self.host.admin.require`
  */
-export async function view(where, { packages = [] } = {}) {
+export async function view(self, where, { packages = [] } = {}) {
 	const who = self.host.principal();
 	if (who?.kind === "extension" && packages.includes(who.module)) return null;
 	return self.host.admin.require(where);
 }
 
 /** Whoever changes how a source is read: an administrator who may change the install. */
-export function change(where) {
+export function change(self, where) {
 	return self.host.admin.write(where);
 }

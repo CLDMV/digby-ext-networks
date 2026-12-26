@@ -18,7 +18,6 @@
  * function. `ask` is the one place that calls a driver.
  */
 
-import { self } from "@cldmv/rummage/runtime";
 import { data } from "./contract.mjs";
 
 const _drivers = new Map();
@@ -93,12 +92,13 @@ async function within(limit, call) {
  * Call one of a driver's leaves, as the driver. Never throws for anything the driver does, and always ends: no answer
  * within the leaf's limit is `driver-error`. The driver may still be working then, so after `apply` a `driver-error`
  * doesn't say whether the change arrived.
+ * @param {object} self — the caller's own `self`
  * @param {string} id
  * @param {"capabilities"|"report"|"plan"|"apply"|"check"} leaf
  * @param {unknown} [args]
  * @returns {Promise<{ answer: unknown }|{ reason: "driver-off"|"driver-error"|"switched-off" }>} — `answer` is null when it wasn't data
  */
-export async function ask(id, leaf, args) {
+export async function ask(self, id, leaf, args) {
 	const entry = _drivers.get(id);
 	if (!entry) return { reason: "driver-off" };
 	if (!Object.hasOwn(entry.leaves, leaf)) return { reason: "switched-off" };

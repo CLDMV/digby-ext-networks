@@ -18,6 +18,7 @@
  * page calls it.
  */
 
+import { self } from "@cldmv/rummage/runtime";
 import { view } from "../../../lib/access.mjs";
 import { capabilities } from "../../../lib/contract.mjs";
 import { ask, list as registered } from "../../../lib/drivers.mjs";
@@ -27,10 +28,10 @@ import { ask, list as registered } from "../../../lib/drivers.mjs";
  * @throws {Error} PERMISSION_DENIED without a person who may look
  */
 export async function list() {
-	await view("self.networks.driver.list");
+	await view(self, "self.networks.driver.list");
 	return Promise.all(
 		registered().map(async ({ id, kind, title, writes }) => {
-			const result = await ask(id, "capabilities");
+			const result = await ask(self, id, "capabilities");
 			const known = result.reason === undefined;
 			return { id, kind, title, writes, capabilities: known ? capabilities(result.answer, { writes }) : null, reason: known ? null : result.reason };
 		})

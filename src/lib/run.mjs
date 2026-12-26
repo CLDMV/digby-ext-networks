@@ -27,7 +27,6 @@
  * is stored in one action of its own.
  */
 
-import { self } from "@cldmv/rummage/runtime";
 import { settings } from "../../sql/settings.mjs";
 import { capabilities, readable } from "./contract.mjs";
 import { ask, get, list, watch } from "./drivers.mjs";
@@ -50,8 +49,8 @@ function memo(id) {
 }
 
 /** The stored source row and run rows of a driver, and the wait of an answer that couldn't be stored. */
-async function waits(driver) {
-	return { source: await readSource(driver), rows: await readRuns({ driver }), unstored: lastUnstored(driver) };
+async function waits(self, driver) {
+	return { source: await readSource(self, driver), rows: await readRuns(self, { driver }), unstored: lastUnstored(driver) };
 }
 
 /** What has begun for this driver no longer counts: it belongs to a number that is over. */
@@ -60,13 +59,13 @@ function outdate(id) {
 }
 
 /** Store what an event ends of the driver's waits, and answer the waits as they are now. */
-async function store(event, id) {
+async function store(self, event, id) {
 	const m = memo(id);
 	const left = await self.host.actions.run("networks.event", async () => {
-		const before = await waits(id);
+		const before = await waits(self, id);
 		const now = ended(event, before);
-		if (now.source?.wait !== before.source?.wait) await writeSource(now.source);
-		for (const [i, row] of now.rows.entries()) if (row.wait !== before.rows[i].wait) await writeRun(row);
+		if (now.source?.wait !== before.source?.wait) await writeSource(self, now.source);
+		for (const [i, row] of now.rows.entries()) if (row.wait !== before.rows[i].wait) await writeRun(self, row);
 		return now;
 	});
 	m.unstored = left.unstored;
@@ -76,22 +75,23 @@ async function store(event, id) {
 /**
  * "Read now" or `driver.changed`: what it ends is stored at once. A round that has begun was asked before it: after
  * "Read now" its answer still counts, but not its waits; after `driver.changed` it is out of date.
+ * @param {object} self — the caller's own `self`, as for every function here that reaches the host
  * @param {"read"|"changed"} event
  * @param {string} id — the driver
  * @returns {Promise<{ source: object|null, rows: object[] }>} the waits as they are now
  */
-export function happened(event, id) {
+export function happened(self, event, id) {
 	if (event === "read") memo(id).reads++;
 	else outdate(id);
-	return store(event, id);
+	return store(self, event, id);
 }
 
 /**
  * "Read now": the job's next look reads what this could end the wait of.
  * @returns {Promise<string|null>} why nothing will be read, or null when something will
  */
-export async function readNow(id) {
-	return refused({ ...(await happened("read", id)), now: Date.now() });
+export async function readNow(self, id) {
+	return refused({ ...(await happened(self, "read", id)), now: Date.now() });
 }
 
 /** What the driver said it can read at its last round, or null. */
@@ -148,13 +148,13 @@ async function pauses() {
 }
 
 /** Both calls to the driver. A `{ reason }` from either counts for the whole driver. */
-async function listen(entry, parts) {
-	const told = await ask(entry.id, "capabilities");
+async function listen(self, entry, parts) {
+	const told = await ask(self, entry.id, "capabilities");
 	if (told.reason) return { failed: told.reason };
 	const can = capabilities(told.answer, { writes: entry.writes });
 	const asked = parts.filter((part) => readable(can.reads[part]));
 	if (!asked.length) return { capabilities: can };
-	const answered = await ask(entry.id, "report", { parts: asked });
+	const answered = await ask(self, entry.id, "report", { parts: asked });
 	if (answered.reason) return { capabilities: can, failed: answered.reason };
 	return { capabilities: can, report: readReport(answered.answer, asked, self.wire.address) };
 }
@@ -171,11 +171,11 @@ function outcomesOf(parts, heard) {
 }
 
 /** Store one round's answer. Runs inside one action, and reads what it compares with inside it. */
-async function keep(entry, parts, heard) {
+async function keep(self, entry, parts, heard) {
 	const driver = entry.id;
 	const now = Date.now();
 	const at = new Date(now).toISOString();
-	const held = await waits(driver);
+	const held = await waits(self, driver);
 	const stored = held.source ?? { driver, kind: entry.kind, source: null, other: null, since: null, wait: null };
 	const outcomes = outcomesOf(parts, heard);
 	const next = after({ source: stored, rows: held.rows, outcomes, kind: entry.kind, pauses: await pauses(), now });
@@ -186,7 +186,7 @@ async function keep(entry, parts, heard) {
 	if (who === "first") source.source = reported;
 	if (who === "first" || who === "same") source.other = null;
 	if (who === "other") source.other = reported;
-	const written = await writeSource(source);
+	const written = await writeSource(self, source);
 
 	const changed = [];
 	let networks = null;
@@ -196,16 +196,16 @@ async function keep(entry, parts, heard) {
 		let row = { ...run, tried: at, state: outcome.state, reason: outcome.reason };
 		// Somebody else answered: how the try went is told, but nothing of it is stored and nothing goes.
 		if (who !== "other") {
-			const have = await readSightings({ driver, part });
+			const have = await readSightings(self, { driver, part });
 			const result = settle({ name: part, part: outcome, have, run, now, trust: trusted(stored, run) });
-			await writeSightings(driver, part, result);
+			await writeSightings(self, driver, part, result);
 			if (part === "networks") networks = { rows: outcome.rows, renamed: result.renamed };
 			row = result.run;
 			changed.push(...result.ids);
 		}
-		await writeRun({ ...row, wait: next.parts[part] ?? run.wait });
+		await writeRun(self, { ...row, wait: next.parts[part] ?? run.wait });
 	}
-	if (networks) await writeNetworks(driver, networks.rows, networks.renamed);
+	if (networks) await writeNetworks(self, driver, networks.rows, networks.renamed);
 
 	// Announced once this action has committed, and not at all when it rolls back.
 	if (changed.length) await self.host.state.changed("network-sighting", { ids: changed });
@@ -224,13 +224,13 @@ function codeOf(err) {
  * other failure, and only a code is logged.
  * @param {string} id
  */
-export async function round(id) {
+export async function round(self, id) {
 	const entry = get(id);
 	if (!entry) return;
 	const m = memo(id);
 	const { number, reads } = m;
 	try {
-		await look(entry, m, { number, reads });
+		await look(self, entry, m, { number, reads });
 	} catch (err) {
 		console.warn(`[networks] driver ${id}: not stored: ${codeOf(err)}`);
 		if (m.number !== number) return;
@@ -239,20 +239,20 @@ export async function round(id) {
 	}
 }
 
-async function look(entry, m, { number, reads }) {
+async function look(self, entry, m, { number, reads }) {
 	const { id } = entry;
 	const current = () => m.number === number;
-	const held = m.applied === number ? await waits(id) : await store("registered", id);
+	const held = m.applied === number ? await waits(self, id) : await store(self, "registered", id);
 	if (!current()) return;
 	m.applied = number;
 	const parts = due({ ...held, now: Date.now() });
 	if (!parts.length) return;
-	const heard = await self.host.actions.outside(() => listen(entry, parts));
+	const heard = await self.host.actions.outside(() => listen(self, entry, parts));
 	// Nothing outside the action changes before it has committed: a conflict runs it again from the start.
-	const stored = await self.host.actions.run("networks.settle", () => current() && keep(entry, parts, heard));
+	const stored = await self.host.actions.run("networks.settle", () => current() && keep(self, entry, parts, heard));
 	if (!stored) return;
 	m.unstored = null;
 	m.capabilities = heard.capabilities ?? m.capabilities;
 	// "Read now" since it began: it ends the waits this answer has just set too.
-	if (m.reads !== reads) await store("read", id);
+	if (m.reads !== reads) await store(self, "read", id);
 }

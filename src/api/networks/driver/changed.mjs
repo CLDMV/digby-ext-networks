@@ -31,5 +31,5 @@ export async function changed(args) {
 	const id = args?.id;
 	const entry = get(id);
 	if (!owner || entry?.owner !== owner) throw self.host.errors.answer("PERMISSION_DENIED", "self.networks.driver.changed: a driver says this only about an id it has registered");
-	await happened("changed", id);
+	await happened(self, "changed", id);
 }

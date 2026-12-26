@@ -27,28 +27,29 @@ import { DECIDED, PARTS, model } from "./helpers/waits.mjs";
 /** What the made-up store, driver and actions of the run in progress do. */
 const world = vi.hoisted(() => ({ now: null }));
 
-vi.mock("@cldmv/rummage/runtime", () => ({
-	self: { host: { actions: { run: (name, fn) => world.now.run(name, fn), outside: (fn) => fn() }, state: { changed: async () => {} } }, wire: { address: {} } }
-}));
 vi.mock("../src/lib/drivers.mjs", () => ({
 	get: () => world.now.entry,
 	list: () => [],
 	watch: (watcher) => (world.now.watcher = watcher),
-	ask: async (id, leaf) => world.now.ask(leaf)
+	ask: async (self, id, leaf) => world.now.ask(leaf)
 }));
 vi.mock("../src/lib/store.mjs", () => ({
 	readSource: async () => structuredClone(world.now.source),
 	readRuns: async () => world.now.readRuns(),
 	readSightings: async () => [],
 	writeSightings: async () => {},
-	writeRun: async (row) => world.now.write(() => world.now.runs.set(row.part, structuredClone(row))),
-	writeSource: async (row) => {
+	writeRun: async (self, row) => world.now.write(() => world.now.runs.set(row.part, structuredClone(row))),
+	writeSource: async (self, row) => {
 		const made = { id: "s-1", ...structuredClone(row) };
 		world.now.write(() => (world.now.source = made));
 		return made;
 	}
 }));
 
+const self = {
+	host: { actions: { run: (name, fn) => world.now.run(name, fn), outside: (fn) => fn() }, state: { changed: async () => {} } },
+	wire: { address: {} }
+};
 const { begin, end, happened, readNow, round } = await import("../src/lib/run.mjs");
 
 const SEED = 20261227;
@@ -157,7 +158,7 @@ async function check(steps, fault = null) {
 		else if (name === "off") {
 			real.entry = null;
 			real.watcher(ID, false);
-		} else waiting.push(name === "read" ? readNow(ID) : happened("changed", ID));
+		} else waiting.push(name === "read" ? readNow(self, ID) : happened(self, "changed", ID));
 	};
 	/** The same event in the model. */
 	const mirror = (name) => {
@@ -191,7 +192,7 @@ async function check(steps, fault = null) {
 			};
 			Object.assign(real, { step, asked: 0, arrived: (place) => place === step.place && arrive() });
 			looking = true;
-			await round(ID);
+			await round(self, ID);
 			looking = false;
 			real.arrived = null;
 			arrive(); // the look never got to that place

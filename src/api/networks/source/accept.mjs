@@ -28,10 +28,10 @@ import { readSource, writeSource } from "../../../lib/store.mjs";
  * @throws {Error} PERMISSION_DENIED; invalid-field when `other` isn't the one waiting
  */
 export async function accept(args) {
-	await change("self.networks.source.accept");
+	await change(self, "self.networks.source.accept");
 	const { driver, other } = args ?? {};
-	const source = typeof driver === "string" ? await readSource(driver) : null;
+	const source = typeof driver === "string" ? await readSource(self, driver) : null;
 	if (!source?.other || source.other !== other) throw self.host.errors.answer("invalid-field", "self.networks.source.accept: that source isn't the one waiting any more", { field: "other" });
-	await writeSource({ ...source, source: other, other: null, since: new Date().toISOString() });
-	await readNow(driver);
+	await writeSource(self, { ...source, source: other, other: null, since: new Date().toISOString() });
+	await readNow(self, driver);
 }

@@ -30,10 +30,11 @@ function fine(other, rows, can) {
 }
 
 /**
+ * @param {object} self — the caller's own `self`
  * @returns {Promise<object[]>} by driver id; a driver that isn't there any more is still listed, with its age
  */
-export async function sources() {
-	const [stored, runs] = await Promise.all([readSources(), readRuns()]);
+export async function sources(self) {
+	const [stored, runs] = await Promise.all([readSources(self), readRuns(self)]);
 	const ids = [...new Set([...list().map(({ id }) => id), ...stored.map(({ driver }) => driver)])].sort();
 	return ids.map((id) => {
 		const entry = get(id);

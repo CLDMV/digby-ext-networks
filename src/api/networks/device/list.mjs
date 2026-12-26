@@ -18,11 +18,12 @@
  * `machines` in its own server work.
  */
 
+import { self } from "@cldmv/rummage/runtime";
 import { view } from "../../../lib/access.mjs";
 import { devices } from "../../../lib/devices.mjs";
 
 /** @returns {Promise<object>} as `devices()` (src/lib/devices.mjs) */
 export async function list() {
-	await view("self.networks.device.list", { packages: ["@cldmv/digby-ext-machines"] });
-	return devices();
+	await view(self, "self.networks.device.list", { packages: ["@cldmv/digby-ext-machines"] });
+	return devices(self);
 }

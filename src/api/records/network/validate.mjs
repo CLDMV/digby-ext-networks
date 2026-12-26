@@ -46,7 +46,7 @@ export async function validate(mutation, current, by) {
 	const own = by?.module === OWN;
 	if (!own) {
 		// Not by `by.module`: what a page writes comes as the host's own module. Work without a person is refused here too.
-		await change("records.network");
+		await change(self, "records.network");
 		if (mutation.op !== "update") throw refuse("PERMISSION_DENIED", "A network comes from its source", "recordType");
 	}
 	const allowed = own ? SOURCE : PERSON;

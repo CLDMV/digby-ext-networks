@@ -18,9 +18,10 @@
  * holds a reference to it, runs as a call of this extension. Not published.
  */
 
+import { self } from "@cldmv/rummage/runtime";
 import { round as look } from "../../../lib/run.mjs";
 
 /** @param {{ driver: string }} args */
 export function round({ driver }) {
-	return look(driver);
+	return look(self, driver);
 }

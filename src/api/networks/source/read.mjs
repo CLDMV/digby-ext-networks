@@ -29,8 +29,8 @@ import { readNow } from "../../../lib/run.mjs";
  * @throws {Error} PERMISSION_DENIED; invalid-request for a driver that isn't there
  */
 export async function read(args) {
-	await change("self.networks.source.read");
+	await change(self, "self.networks.source.read");
 	const driver = args?.driver;
 	if (!get(driver)) throw self.host.errors.answer("invalid-request", "self.networks.source.read: no such driver", { field: "driver" });
-	return { reason: await readNow(driver) };
+	return { reason: await readNow(self, driver) };
 }

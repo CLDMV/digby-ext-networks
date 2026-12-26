@@ -17,11 +17,12 @@
  * `self.networks.source.list()` — each source, how old and how good it is (CLDMV/digby#19).
  */
 
+import { self } from "@cldmv/rummage/runtime";
 import { view } from "../../../lib/access.mjs";
 import { sources } from "../../../lib/sources.mjs";
 
 /** @returns {Promise<object[]>} as `sources()` (src/lib/sources.mjs) */
 export async function list() {
-	await view("self.networks.source.list");
-	return sources();
+	await view(self, "self.networks.source.list");
+	return sources(self);
 }

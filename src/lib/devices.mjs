@@ -23,10 +23,11 @@ import { days } from "./settle.mjs";
 import { readRuns, readSightings, readSources } from "./store.mjs";
 
 /**
+ * @param {object} self — the caller's own `self`
  * @returns {Promise<{ devices: object[], networks: { known: boolean, list: Array<{ id: string, purpose: string|null }> } }>}
  */
-export async function devices() {
-	const [seen, nets, sources, runs, records] = await Promise.all([readSightings({ part: "devices" }), readSightings({ part: "networks" }), readSources(), readRuns({ part: "networks" }), networkRecords()]);
+export async function devices(self) {
+	const [seen, nets, sources, runs, records] = await Promise.all([readSightings(self, { part: "devices" }), readSightings(self, { part: "networks" }), readSources(self), readRuns(self, { part: "networks" }), networkRecords(self)]);
 	const recordId = (driver, external) => recordOf(records, driver, external)?.id;
 	const place = new Map(sources.map((source) => [source.driver, source.kind]));
 	const list = nets.flatMap(({ driver, external, row }) => {

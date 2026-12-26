@@ -18,11 +18,10 @@
  * are a person's and are never written here.
  */
 
-import { self } from "@cldmv/rummage/runtime";
 import { UUID } from "@cldmv/rummage/uuid";
 
 /** @returns {Promise<object[]>} every `network` record */
-export function networkRecords() {
+export function networkRecords(self) {
 	return self.host.records.query("network");
 }
 
@@ -34,13 +33,14 @@ export function recordOf(records, driver, external) {
 /**
  * Bring the records in step with the networks a driver reported. A record is written only when something of it
  * changed, and never deleted.
+ * @param {object} self — the caller's own `self`
  * @param {string} driver
  * @param {object[]} rows — the reported networks
  * @param {Array<{ from: string, to: string }>} renamed — networks that are back under a new id
  */
-export async function writeNetworks(driver, rows, renamed) {
+export async function writeNetworks(self, driver, rows, renamed) {
 	if (!rows.length) return;
-	const records = await networkRecords();
+	const records = await networkRecords(self);
 	for (const row of rows) {
 		const record = recordOf(records, driver, renamed.find(({ to }) => to === row.id)?.from ?? row.id);
 		const said = { external: { id: row.id }, name: row.name ?? "" };
